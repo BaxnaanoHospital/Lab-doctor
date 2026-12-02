@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="so"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daba-galka Dawada</title>
+<style>
+/* VOICE clinical audit ledger · IDEA pharmacy logbook · PICTURE day timeline of handovers · COLOUR white, deep teal, red flag · TYPE Inter · LAYOUT single column */
+:root{--bg:#f6f8f8;--card:#fff;--ink:#11201f;--mute:#5b6b6a;--teal:#0b5d5a;--red:#c62828;--ok:#2e7d32;--line:#dde5e4}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,Segoe UI,Arial,sans-serif}
+header{background:var(--teal);color:#fff;padding:14px max(4vw,14px);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+header h1{font-size:20px;margin:0}
+main{max-width:1100px;margin:0 auto;padding:16px max(3vw,12px)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+input,button,select{font:inherit;font-size:16px;min-height:44px;border-radius:9px;border:1px solid var(--line);padding:6px 12px;background:#fff;color:var(--ink)}
+button{background:var(--teal);color:#fff;border:0;cursor:pointer;font-weight:600}
+button.ghost{background:#fff;color:var(--teal);border:1px solid var(--teal)}
+button.red{background:var(--red)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:30px;line-height:1.1}
+.stat span{color:var(--mute);font-size:14px}
+.stat.bad b{color:var(--red)}.stat.good b{color:var(--ok)}
+.tl{position:relative;height:56px;background:linear-gradient(#eef3f3,#eef3f3) 0 26px/100% 4px no-repeat;margin:8px 0 2px}
+.tl i{position:absolute;top:16px;width:6px;height:24px;border-radius:3px;margin-left:-3px}
+.tl small{position:absolute;top:42px;font-size:12px;color:var(--mute);transform:translateX(-50%)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.ev{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.ev img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block;background:#dfe7e6;cursor:zoom-in}
+.ev .noimg{aspect-ratio:16/10;display:grid;place-items:center;background:#e9efee;color:var(--mute)}
+.ev div.p{padding:10px}
+.tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:20px;font-weight:600}
+.t-unmatched{background:#fde7e7;color:var(--red)}.t-matched{background:#e5f3e6;color:var(--ok)}
+.t-new{background:#eef1f1;color:var(--mute)}.t-dismissed{background:#eef1f1;color:var(--mute)}.t-confirmed{background:var(--red);color:#fff}
+.mute{color:var(--mute);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
+#login{max-width:360px;margin:12vh auto}
+#zoom{position:fixed;inset:0;background:#000c;display:none;place-items:center;z-index:9}#zoom img{max-width:96vw;max-height:92vh}
+.hide{display:none!important}
+#msg{min-height:22px;font-size:14px}
+</style></head><body>
+<div id="login" class="card">
+  <h2 style="margin-top:0">Daba-galka Dawada</h2>
+  <p class="mute">Baxnaano Hospital — geli PIN-ka</p>
+  <form id="lf" class="row"><input id="pin" type="password" inputmode="numeric" placeholder="PIN" autocomplete="off" style="flex:1"><button>Gal</button></form>
+  <p id="lmsg" class="mute"></p>
+</div>
+<div id="app" class="hide">
+<header><h1>Daba-galka Dawada · Farmashiyaha</h1>
+  <div class="row"><button class="ghost" id="prev" style="background:#fff">◀</button><input type="date" id="day"><button class="ghost" id="next" style="background:#fff">▶</button><button id="refresh" class="ghost" style="background:#fff">Cusboonaysii</button></div>
+</header>
+<main>
+  <div class="stats" id="stats"></div>
+  <div class="card"><b>Maalinta (6:00 – 24:00)</b> <span class="mute">— casaan: dhiibis aan Odoo lagu galin · cagaar: waa la galiyay</span><div class="tl" id="tl"></div></div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><b>Dhiibisyo kamaraddu aragtay</b>
+      <select id="filter"><option value="flag">Kaliya kuwa aan la galin</option><option value="all">Dhammaan</option></select></div>
+    <p class="mute" id="note"></p>
+    <div class="grid" id="evs"></div>
+  </div>
+  <div class="card"><b>Iib Odoo ah oo kamaraddu aysan arag</b> <span class="mute">(kamaradda ayaa seegtay ama miiska meel kale ayaa laga dhiibay)</span>
+    <div style="overflow-x:auto"><table id="unseen"></table></div></div>
+  <div class="card">
+    <b>Soo geli xogta Odoo</b>
+    <p class="mute">Odoo → Farmashiyaha → iibka maanta → Export (Excel/CSV). Columns-ka: taariikh/saacad, lambarka (reference), dawada, tirada, bukaanka, shaqaalaha.</p>
+    <div class="row"><label class="mute">Iibka:</label><input type="file" id="fSales" accept=".xlsx,.xls,.csv"></div>
+    <div class="row" style="margin-top:8px"><label class="mute">Liiska dawooyinka:</label><input type="file" id="fMeds" accept=".xlsx,.xls,.csv"></div>
+    <div id="msg"></div>
+  </div>
+  <p class="mute" id="foot"></p>
+</main></div>
+<div id="zoom"><img alt=""></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+{
+const URL_="https://tpmsyyhrnciqqcxlfamr.supabase.co/rest/v1/rpc/",KEY="sb_publishable_exzgU4lfqJpzI89f8Jjl7w_5vT2d4NR";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let PIN="";try{PIN=sessionStorage.getItem("dg_pin")||""}catch{}
+async function rpc(fn,body){const r=await fetch(URL_+fn,{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+KEY,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const t=await r.text();if(!r.ok){let m=t;try{m=JSON.parse(t).message||t}catch{}throw new Error(m)}return t?JSON.parse(t):null}
+const mogDate=(d=new Date())=>new Date(d.getTime()+3*3600e3).toISOString().slice(0,10);
+const hm=ts=>new Date(new Date(ts).getTime()+3*3600e3).toISOString().slice(11,16);
+$("day").value=mogDate();
+let DATA=null;
+async function load(){
+  try{DATA=await rpc("dg_feed",{p_pin:PIN,p_day:$("day").value});}
+  catch(e){if(/PIN/.test(e.message)){logout(e.message);return}$("note").textContent="Khalad: "+e.message;return}
+  render();
+}
+function render(){
+  const ev=DATA.events,c=s=>ev.filter(e=>e.status===s).length;
+  const flag=c("unmatched")+c("confirmed");
+  $("stats").innerHTML=[
+    ["",ev.length,"Dhiibis kamaraddu aragtay"],["",DATA.sales_refs,"Iib Odoo ("+DATA.sales_lines+" dawo)"],
+    ["good",c("matched"),"La waafajiyay"],["bad",flag,"Dawo la bixiyay — lama galin"],["",c("new"),"Sugaya (±"+DATA.window_min+" daq)"]
+  ].map(([k,n,l])=>`<div class="stat ${k}"><b>${n}</b><span>${esc(l)}</span></div>`).join("");
+  const pos=ts=>{const d=new Date(new Date(ts).getTime()+3*3600e3);const h=d.getUTCHours()+d.getUTCMinutes()/60;return Math.max(0,Math.min(100,(h-6)/18*100))};
+  $("tl").innerHTML=ev.map(e=>`<i style="left:${pos(e.ts)}%;background:${e.status==="matched"?"var(--ok)":(e.status==="unmatched"||e.status==="confirmed")?"var(--red)":"#9aa"}" title="${hm(e.ts)}"></i>`).join("")+
+    [6,9,12,15,18,21,24].map(h=>`<small style="left:${(h-6)/18*100}%">${h}:00</small>`).join("");
+  const f=$("filter").value,list=f==="all"?ev:ev.filter(e=>e.status==="unmatched"||e.status==="confirmed");
+  $("note").textContent=list.length?"":(f==="all"?"Wax dhiibis ah maalintan lama arag.":"Ma jiro dhiibis aan la galin ✔");
+  const lab={unmatched:"Lama galin",matched:"La galiyay",new:"Sugaya",dismissed:"Caadi (la iska dhaafay)",confirmed:"La xaqiijiyay — dawo maqan"};
+  $("evs").innerHTML=list.map(e=>`<div class="ev">${e.thumb?`<img src="${esc(e.thumb)}" alt="sawir ${hm(e.ts)}" data-z>`:`<div class="noimg">Sawir ma jiro</div>`}
+    <div class="p"><div class="row" style="justify-content:space-between"><b style="font-size:20px">${hm(e.ts)}</b><span class="tag t-${esc(e.status)}">${esc(lab[e.status]||e.status)}</span></div>
+    <div class="mute">${esc(e.camera)} · ${esc(e.type)}${e.ref?` · Odoo ${esc(e.ref)} (${esc(e.dm)} daq)`:""}</div>
+    ${e.file?`<div class="mute" style="font-size:12px;overflow-wrap:anywhere">PC: ${esc(e.file)}</div>`:""}
+    ${e.note?`<div class="mute">📝 ${esc(e.note)}</div>`:""}
+    ${(e.status==="unmatched"||e.status==="confirmed")?`<div class="row" style="margin-top:8px"><button class="ghost" data-s="dismissed" data-id="${e.id}">Caadi</button><button class="red" data-s="confirmed" data-id="${e.id}">Dawo maqan</button></div>`:""}
+    ${e.status==="dismissed"?`<div class="row" style="margin-top:8px"><button class="ghost" data-s="new" data-id="${e.id}">Dib u celi</button></div>`:""}
+    </div></div>`).join("");
+  $("unseen").innerHTML=DATA.unseen_refs.length?"<tr><th>Saacad</th><th>Odoo</th><th>Bukaan</th><th>Dawooyin</th></tr>"+DATA.unseen_refs.map(u=>`<tr><td>${hm(u.ts)}</td><td>${esc(u.ref)}</td><td>${esc(u.patient)}</td><td>${esc(u.items)}</td></tr>`).join(""):"<tr><td class='mute'>Midna</td></tr>";
+  const le=DATA.last_event?new Date(DATA.last_event):null;
+  $("foot").textContent="Dhacdadii ugu dambeysay ee kamaradda: "+(le?mogDate(le)+" "+hm(le):"weli ma iman")+" · Dawooyinka liiska: "+DATA.meds;
+}
+$("evs").addEventListener("click",async ev=>{
+  const z=ev.target.closest("[data-z]");if(z){$("zoom").querySelector("img").src=z.src;$("zoom").style.display="grid";return}
+  const b=ev.target.closest("button[data-s]");if(!b)return;
+  b.disabled=true;try{await rpc("dg_set_status",{p_pin:PIN,p_id:+b.dataset.id,p_status:b.dataset.s,p_note:b.dataset.s==="confirmed"?"Xaqiijiyay: dawo la bixiyay oo Odoo lama galin":null});await load()}catch(e){b.disabled=false;$("note").textContent=e.message}
+});
+$("zoom").onclick=()=>$("zoom").style.display="none";
+// ---- Odoo import ----
+const norm=s=>String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+function pick(h,keys){for(const k of keys){const i=h.findIndex(x=>norm(x).includes(k));if(i>=0)return i}return -1}
+function toTs(v){
+  if(v instanceof Date){const p=n=>String(n).padStart(2,"0");return `${v.getFullYear()}-${p(v.getMonth()+1)}-${p(v.getDate())}T${p(v.getHours())}:${p(v.getMinutes())}:${p(v.getSeconds())}+03:00`}
+  const s=String(v||"").trim();let m;
+  if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/))return `${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}T${m[4].padStart(2,"0")}:${m[5]}:${m[6]||"00"}+03:00`;
+  if(m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?/i)){let h=+m[4];if(m[7]){if(/pm/i.test(m[7])&&h<12)h+=12;if(/am/i.test(m[7])&&h===12)h=0}
+    return `${m[3]}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}T${String(h).padStart(2,"0")}:${m[5]}:${m[6]||"00"}+03:00`}
+  return null}
+async function readSheet(file){const wb=XLSX.read(await file.arrayBuffer(),{cellDates:true});return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:""})}
+$("fSales").onchange=async e=>{const f=e.target.files[0];if(!f)return;$("msg").textContent="Waa la akhrinayaa…";
+  try{const a=await readSheet(f),h=a[0].map(String);
+    const iT=pick(h,["datetime","orderdate","date","taariikh","createdon","scheduled"]),iR=pick(h,["reference","orderref","ordernumber","number","source","name"]),
+      iP=pick(h,["product","dawo","medicine","item"]),iQ=pick(h,["quantity","qty","tiro"]),iC=pick(h,["patient","customer","partner","bukaan"]),iS=pick(h,["user","salesperson","responsible","cashier","pharmacist"]);
+    if(iT<0||iR<0)throw new Error("Columns-ka taariikhda iyo reference lama helin. Headers: "+h.join(" | "));
+    let lastT=null,lastR=null;const rows=[];
+    for(const r of a.slice(1)){const t=r[iT]!==""?toTs(r[iT]):lastT,ref=r[iR]!==""?String(r[iR]):lastR;lastT=t;lastR=ref;
+      if(!t||!ref)continue;rows.push({ts:t,ref,product:iP>=0?String(r[iP]):null,qty:iQ>=0?String(r[iQ]):null,patient:iC>=0?String(r[iC]):null,staff:iS>=0?String(r[iS]):null})}
+    let n=0;for(let i=0;i<rows.length;i+=500)n+=await rpc("dg_import_sales",{p_pin:PIN,p_rows:rows.slice(i,i+500),p_file:f.name});
+    $("msg").textContent=`✔ ${rows.length} saf la akhriyay, ${n} cusub ayaa la keydiyay.`;load();
+  }catch(err){$("msg").textContent="Khalad: "+err.message}e.target.value=""};
+$("fMeds").onchange=async e=>{const f=e.target.files[0];if(!f)return;$("msg").textContent="Waa la akhrinayaa…";
+  try{const a=await readSheet(f),h=a[0].map(String);
+    const iN=pick(h,["name","product","dawo","medicine"]),iC=pick(h,["internalreference","defaultcode","code","barcode"]),iG=pick(h,["category"]),iPr=pick(h,["salesprice","price","qiime"]),iQ=pick(h,["quantityonhand","onhand","qty","quantity"]);
+    if(iN<0)throw new Error("Column-ka magaca dawada lama helin.");
+    const rows=a.slice(1).filter(r=>r[iN]!=="").map(r=>({name:String(r[iN]).trim(),code:iC>=0?String(r[iC]):null,category:iG>=0?String(r[iG]):null,price:iPr>=0?String(r[iPr]).replace(/[^0-9.]/g,""):null,qty:iQ>=0?String(r[iQ]).replace(/[^0-9.-]/g,""):null}));
+    let n=0;for(let i=0;i<rows.length;i+=500)n+=await rpc("dg_import_meds",{p_pin:PIN,p_rows:rows.slice(i,i+500)});
+    $("msg").textContent=`✔ ${n} dawo ayaa liiska lagu keydiyay.`;load();
+  }catch(err){$("msg").textContent="Khalad: "+err.message}e.target.value=""};
+// ---- nav / login ----
+const shift=d=>{const x=new Date($("day").value+"T12:00:00Z");x.setUTCDate(x.getUTCDate()+d);$("day").value=x.toISOString().slice(0,10);load()};
+$("prev").onclick=()=>shift(-1);$("next").onclick=()=>shift(1);$("day").onchange=load;$("refresh").onclick=load;$("filter").onchange=render;
+function logout(m){PIN="";try{sessionStorage.removeItem("dg_pin")}catch{}$("app").classList.add("hide");$("login").classList.remove("hide");$("lmsg").textContent=m||""}
+$("lf").onsubmit=async e=>{e.preventDefault();PIN=$("pin").value.trim();$("lmsg").textContent="…";
+  try{DATA=await rpc("dg_feed",{p_pin:PIN,p_day:$("day").value});try{sessionStorage.setItem("dg_pin",PIN)}catch{}
+    $("login").classList.add("hide");$("app").classList.remove("hide");render()}catch(err){logout(err.message)}};
+if(PIN){$("login").classList.add("hide");$("app").classList.remove("hide");load()}
+setInterval(()=>{if(PIN&&!document.hidden)load()},60000);
+}
+</script></body></html>
