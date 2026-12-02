@@ -105,6 +105,9 @@ function render(){
     <div class="p"><div class="row" style="justify-content:space-between"><b style="font-size:20px">${hm(e.ts)}</b><span class="tag t-${esc(e.status)}">${esc(lab[e.status]||e.status)}</span></div>
     <div class="mute">${esc(e.camera)} · ${esc(e.type)}${e.ref?` · Odoo ${esc(e.ref)} (${esc(e.dm)} daq)`:""}</div>
     ${e.file?`<div class="mute" style="font-size:12px;overflow-wrap:anywhere">PC: ${esc(e.file)}</div>`:""}
+    ${e.ai==="done"&&e.ai_handover?`<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#fde7e7;color:var(--red);font-size:14px"><b>AI:</b> ${esc(e.ai_desc)} ${e.ai_items?`(${esc(e.ai_items)} dawo)`:""}${e.tg?" · 🎬 Telegram":""}</div>`:""}
+    ${e.highlight?`<div class="mute" style="font-size:12px;overflow-wrap:anywhere">🎬 ${esc(e.highlight)}</div>`:""}
+    ${e.status==="unmatched"&&!e.ai?`<div class="mute" style="font-size:13px">AI wuu eegi doonaa…</div>`:""}
     ${e.note?`<div class="mute">📝 ${esc(e.note)}</div>`:""}
     ${(e.status==="unmatched"||e.status==="confirmed")?`<div class="row" style="margin-top:8px"><button class="ghost" data-s="dismissed" data-id="${e.id}">Caadi</button><button class="red" data-s="confirmed" data-id="${e.id}">Dawo maqan</button></div>`:""}
     ${e.status==="dismissed"?`<div class="row" style="margin-top:8px"><button class="ghost" data-s="new" data-id="${e.id}">Dib u celi</button></div>`:""}
