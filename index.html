@@ -374,6 +374,15 @@ table.data-table tr:hover td{background:#FAFAFC;}
 .chat-compose{display:flex; gap:10px; padding:12px; border-top:1px solid var(--border); background:var(--surface);}
 .chat-compose textarea{resize:none;}
 .chat-compose .btn{align-self:stretch; padding:0 18px;}
+.chat-msg{position:relative;}
+.chat-tools{position:absolute; top:4px; right:6px; display:none; gap:2px;}
+.chat-msg:hover .chat-tools, .chat-msg:focus-within .chat-tools{display:flex;}
+.chat-tools button{background:rgba(255,255,255,.22); border:none; color:inherit; cursor:pointer;
+  width:22px; height:22px; border-radius:6px; font-size:11px; line-height:1; padding:0;}
+.chat-tools button:hover{background:rgba(255,255,255,.4);}
+.chat-del{opacity:.7;}
+.chat-gone{opacity:.85; font-size:12.5px;}
+@media (hover:none){ .chat-tools{display:flex;} }
 </style>
 </head>
 <body>
@@ -2634,16 +2643,47 @@ function chatRender(scroll){
       let head = "";
       if(dayTxt !== day){ day = dayTxt; head = `<div class="chat-day">${dayTxt}</div>`; }
       const mine = m.sender_name === me;
-      return head + `<div class="chat-msg ${mine? "chat-mine":"chat-theirs"}">
+      const gone = !!m.deleted_at;
+      const tools = (mine && !gone) ? `<span class="chat-tools">
+          <button title="Beddel" onclick="chatEdit('${m.id}')"><i class="bi bi-pencil"></i></button>
+          <button title="Tirtir" onclick="chatDelete('${m.id}')"><i class="bi bi-trash"></i></button>
+        </span>` : "";
+      const body = gone ? `<i class="chat-gone">Fariintan waa la tirtiray</i>`
+                        : escapeHtml(m.body).replace(/\n/g,"<br>");
+      return head + `<div class="chat-msg ${mine? "chat-mine":"chat-theirs"}${gone? " chat-del":""}">
         ${mine? "" : `<span class="who">${escapeHtml(m.sender_name)}${m.sender_role? " · "+escapeHtml(m.sender_role):""}</span>`}
-        ${escapeHtml(m.body).replace(/\n/g,"<br>")}
-        <span class="when">${d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</span>
+        ${body}
+        <span class="when">${d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}${m.edited_at && !gone? " · la beddelay":""}</span>
+        ${tools}
       </div>`;
     }).join("");
   }
   if(scroll !== false) box.scrollTop = box.scrollHeight;
   const last = chatState.msgs.length ? new Date(chatState.msgs[chatState.msgs.length-1].created_at).getTime() : Date.now();
   chatSetSeen(last); chatBadge();
+}
+
+async function chatEdit(id){
+  const m = chatState.msgs.find(x=>x.id===id); if(!m) return;
+  const {value} = await Swal.fire({ title:"Beddel fariinta", input:"textarea", inputValue:m.body,
+    showCancelButton:true, confirmButtonText:"Kaydi", cancelButtonText:"Maya" });
+  const body = (value||"").trim();
+  if(!body || body === m.body) return;
+  const {error} = await sb.from("lab_chat_messages")
+    .update({ body, edited_at:new Date().toISOString() }).eq("id", id);
+  if(error){ Swal.fire({icon:"error", title:"Lama beddeli karin", text:error.message}); return; }
+  await chatLoad(false);
+}
+
+async function chatDelete(id){
+  const go = await Swal.fire({ icon:"warning", title:"Fariinta tirtir?",
+    text:"Way ka qarsoomaysaa, laakiin raad-raaca nidaamka way ku hadhaysaa.",
+    showCancelButton:true, confirmButtonText:"Haa, tirtir", cancelButtonText:"Maya" });
+  if(!go.isConfirmed) return;
+  const {error} = await sb.from("lab_chat_messages")
+    .update({ deleted_at:new Date().toISOString() }).eq("id", id);
+  if(error){ Swal.fire({icon:"error", title:"Lama tirtiri karin", text:error.message}); return; }
+  await chatLoad(false);
 }
 
 async function chatSend(){
