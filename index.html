@@ -312,6 +312,11 @@ table.data-table tr:hover td{background:#FAFAFC;}
 .sr-kv td:first-child{color:var(--text-muted);}
 .sr-actions{display:flex; gap:10px; justify-content:flex-end; padding:12px 14px; border-bottom:1px solid var(--border); flex-wrap:wrap;}
 .sr-ant{margin-top:6px;}
+.sr-crop{width:100%; border:1px solid var(--border); border-radius:8px; display:block; background:#fff;}
+.sr-vals{margin-top:10px; border-top:1px solid var(--border); padding-top:8px;}
+.sr-vrow{display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:12.5px;}
+.sr-vrow span:first-child{flex:1;}
+.sr-rg{min-width:34px; text-align:right; color:var(--text-muted); font-weight:700;}
 .sr-page{padding:22px 26px; background:#fff; color:#111; border-bottom:14px solid #eef1f4;}
 .sr-phead{display:flex; justify-content:space-between; align-items:flex-start; gap:18px;}
 .sr-paddr{font-size:11.5px; line-height:1.55; letter-spacing:.2px;}
@@ -405,7 +410,7 @@ table.data-table tr:hover td{background:#FAFAFC;}
       <button class="nav-item" data-view="dashboard"><i class="bi bi-grid-1x2-fill"></i> Dashboard</button>
       <button class="nav-item" data-view="patients"><i class="bi bi-people-fill"></i> Patients</button>
       <button class="nav-item" data-view="celiacTests"><i class="bi bi-clipboard2-pulse"></i> Celiac Tests</button>
-      <button class="nav-item" data-view="stripReader"><i class="bi bi-upc-scan"></i> Strip Reader</button>
+      <button class="nav-item" data-view="stripReader"><i class="bi bi-upc-scan"></i> Strip Scan</button>
     </div>
     <div id="navDoctor">
       <div class="nav-section-label">Doctor</div>
@@ -676,6 +681,7 @@ table.data-table tr:hover td{background:#FAFAFC;}
           <h2>Celiac Disease Tests</h2>
           <p>All Celiac Disease test records across every patient.</p>
         </div>
+        <button class="btn btn-teal" onclick="goView('stripReader')"><i class="bi bi-upc-scan"></i> Scan strips</button>
       </div>
       <div class="tabs" id="celiacTabs">
         <button class="tab-btn active" data-status="all" onclick="filterCeliac('all')">All</button>
@@ -2094,15 +2100,25 @@ function srRangeOf(panel, v){
 }
 function srMeasure(s){
   const p = srState.panel, tol = +srVal("srTol"), k = +srVal("srK") || 1, cPos = +srVal("srC");
-  if(!p) return {cal:null, items:[]};
-  const cal = srNear(s.bands, cPos, tol);
-  const items = (p.analytes||[]).map(a=>{
-    const b = srNear(s.bands, a.pos, tol);
-    const value = (b && cal && cal.area>0) ? +( (b.area/cal.area) * k ).toFixed(2) : 0;
-    const rng = srRangeOf(p, value);
-    return { name:a.name, pos:a.pos, area: b? b.area : 0, value, range: rng.r, label: rng.label };
+  if(!p) return {cal:null, items:[], calibrated:false};
+  const cal = (cPos>0) ? srNear(s.bands, cPos, tol) : null;
+  const calibrated = !!p.calibrated;
+  const items = (p.analytes||[]).map((a,idx)=>{
+    const manual = (s._vals && s._vals[idx] !== undefined && s._vals[idx] !== "") ? +s._vals[idx] : null;
+    let auto = null;
+    if(calibrated && a.pos !== null && a.pos !== undefined && cal && cal.area>0){
+      const b = srNear(s.bands, a.pos, tol);
+      auto = b ? +((b.area/cal.area)*k).toFixed(2) : 0;
+    }
+    const value = (manual !== null && !isNaN(manual)) ? manual : auto;
+    const rng = (value === null) ? null : srRangeOf(p, value);
+    return { name:a.name, pos:a.pos ?? null, value,
+             range: rng? rng.r : null, label: rng? rng.label : null,
+             source: (manual !== null && !isNaN(manual)) ? "manual" : (auto !== null ? "auto" : "none") };
   });
-  return { cal, items };
+  const complete = items.every(it => it.value !== null);
+  return { cal, items, calibrated, complete,
+           invalid: !cal, ready: !!cal && complete };
 }
 
 /* ---------- strip cards ---------- */
@@ -2124,24 +2140,81 @@ function srSpark(s){
     <line x1="${(cP*W).toFixed(1)}" y1="0" x2="${(cP*W).toFixed(1)}" y2="${H}" stroke="#0f766e" stroke-dasharray="3 3"/>
     ${marks}<path d="${d}" fill="none" stroke="#333" stroke-width="1.2"/></svg>`;
 }
+function srLabelCrop(s){
+  try{
+    const src = document.getElementById("srCanvas");
+    const pad = Math.round(s.w*0.35);
+    const x = Math.max(0, s.x - pad), w = Math.min(src.width - x, s.w + pad*2);
+    const yTop = Math.min(src.height-2, s.y + Math.round(s.h*0.95));
+    const yBot = Math.min(src.height, s.y + Math.round(s.h*2.0));
+    const c = document.createElement("canvas");
+    c.width = w; c.height = (yBot - yTop);
+    c.getContext("2d").drawImage(src, x, yTop, w, yBot-yTop, 0, 0, w, yBot-yTop);
+    // rotate 90° so the handwriting reads upright
+    const flip = (s._rot === 180);
+    const r = document.createElement("canvas");
+    r.width = c.height; r.height = c.width;
+    const rc = r.getContext("2d");
+    rc.translate(r.width/2, r.height/2);
+    rc.rotate(flip ? -Math.PI/2 : Math.PI/2);
+    rc.drawImage(c, -c.width/2, -c.height/2);
+    return r.toDataURL("image/jpeg", 0.8);
+  }catch(e){ return ""; }
+}
+function srRotate(i){
+  const s = srState.strips[i];
+  s._rot = (s._rot === 180) ? 0 : 180;
+  s._crop = srLabelCrop(s);
+  const img = document.getElementById("srCrop"+i);
+  if(img) img.src = s._crop;
+}
+function srSetVal(i, idx, v){
+  const s = srState.strips[i];
+  s._vals = s._vals || {};
+  s._vals[idx] = v;
+  s._m = srMeasure(s);
+  srReport();
+  const badge = document.getElementById("srBadge"+i);
+  if(badge){ const m=s._m; badge.className = "sr-pill " + (m.invalid? "sr-inv" : (m.ready? "sr-neg":"sr-weak"));
+    badge.textContent = m.invalid? "INVALID" : (m.ready? "Diyaar" : "Qiime maqan"); }
+}
 function srRender(){
+  const p = srState.panel;
   document.getElementById("srStrips").innerHTML = srState.strips.map((s,i)=>{
     const m = srMeasure(s); s._m = m;
-    const rows = m.items.map(it=>`<tr><td>${escapeHtml(it.name)}</td><td>${it.value.toFixed(2)}</td><td>${it.range}</td></tr>`).join("");
+    s._crop = s._crop || srLabelCrop(s);
+    const vals = (p?.analytes||[]).map((a,idx)=>{
+      const it = m.items[idx] || {};
+      return `<div class="sr-vrow">
+        <span>${escapeHtml(a.name)}</span>
+        <input class="input" style="width:88px" value="${it.source==="manual"? it.value : (it.value ?? "")}"
+               placeholder="${p.unit||""}" oninput="srSetVal(${i}, ${idx}, this.value)">
+        <span class="sr-rg">${it.range===null||it.range===undefined? "—" : "R"+it.range}</span>
+      </div>`;
+    }).join("");
+    const badgeCls = m.invalid? "sr-inv" : (m.ready? "sr-neg" : "sr-weak");
+    const badgeTxt = m.invalid? "INVALID" : (m.ready? "Diyaar" : "Qiime maqan");
     return `<div class="sr-card">
-      <h4>Strip ${i+1} ${m.cal? '<span class="sr-pill sr-neg">Calibrator OK</span>' : '<span class="sr-pill sr-inv">Calibrator maqan</span>'}</h4>
-      <label class="sr-lbl">Magaca bukaanka</label>
-      <input class="input" value="${escapeHtml(s._name||"")}" placeholder="Magaca oo buuxa"
-             oninput="srState.strips[${i}]._name=this.value; srReport();">
+      <h4>Strip ${i+1} <span class="sr-pill ${badgeCls}" id="srBadge${i}">${badgeTxt}</span></h4>
+      ${s._crop? `<img class="sr-crop" id="srCrop${i}" src="${s._crop}" alt="label">
+        <div class="sr-hint" style="margin-top:4px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <span>Summada strip-ka — ka akhri ID-ga oo hoos ku qor.</span>
+          <button class="btn btn-outline btn-sm" onclick="srRotate(${i})"><i class="bi bi-arrow-repeat"></i> Rogo</button>
+        </div>`:""}
       <label class="sr-lbl" style="margin-top:8px;">ID / Patient No</label>
       <input class="input" value="${escapeHtml(s._id||"")}" placeholder="tusaale 51439"
              oninput="srState.strips[${i}]._id=this.value" onchange="srLookup(${i})">
-      <label class="sr-lbl" style="margin-top:8px;">Sample No (strip-ka)</label>
+      <label class="sr-lbl" style="margin-top:8px;">Magaca bukaanka</label>
+      <input class="input" value="${escapeHtml(s._name||"")}" placeholder="Magaca oo buuxa"
+             oninput="srState.strips[${i}]._name=this.value; srReport();">
+      <label class="sr-lbl" style="margin-top:8px;">Sample No</label>
       <input class="input" value="${escapeHtml(s._sample||"")}" placeholder="S/1382"
              oninput="srState.strips[${i}]._sample=this.value; srReport();">
-      ${s._patient? `<div class="sr-hint" style="color:#12805f">Diiwaan: ${escapeHtml(s._patient.name||"")} · ${escapeHtml(s._patient.patient_number||"")}</div>`:""}
+      ${s._patient? `<div class="sr-hint" style="color:#12805f">✓ Diiwaan: ${escapeHtml(s._patient.name||"")} · ${escapeHtml(s._patient.patient_number||"")}</div>`
+                  : (s._id? `<div class="sr-hint" style="color:#9a6a06">Diiwaan lama helin — warqaddu way samaysmaysaa, bukaanka laguma xidhayo.</div>`:"")}
       ${srSpark(s)}
-      <table class="sr-kv"><tr><td><b>Antigen</b></td><td><b>Value</b></td><td><b>R</b></td></tr>${rows}</table>
+      <div class="sr-vals">${vals}</div>
+      ${m.invalid? `<div class="sr-hint" style="color:#b3261e">Calibrator band lama helin — INVALID, dib u sameeyso.</div>`:""}
     </div>`;
   }).join("");
   srReport();
@@ -2165,12 +2238,15 @@ function srReportPage(s, i){
   const now = new Date();
   const rows = m.items.map(it=>`<tr>
       <td>${escapeHtml(it.name)}</td>
-      <td class="c">${it.range}</td>
-      <td class="c">${it.value.toFixed(2)}</td>
-      <td class="bar">${srBar(p, it.value)}</td></tr>`).join("");
+      <td class="c">${it.range===null||it.range===undefined? "—" : it.range}</td>
+      <td class="c">${it.value===null? "—" : it.value.toFixed(2)}</td>
+      <td class="bar">${it.value===null? "" : srBar(p, it.value)}</td></tr>`).join("");
   const legend = (p.ranges||[]).map(r=>`<tr><td class="c">${r.r}</td>
       <td>${r.max===null||r.max===undefined? "&ge; "+r.min : (r.min? r.min+" – <"+r.max : "&lt; "+r.max)}</td>
       <td>${escapeHtml(r.label)}</td></tr>`).join("");
+  let flag = "";
+  if(m.invalid) flag = `<div class="sr-pinv">INVALID — calibrator band lama helin. Natiijo lama bixin karo; baaritaanka dib u sameeyso.</div>`;
+  else if(!m.complete) flag = `<div class="sr-pinv">Qiimayaal maqan — warqaddan lama buuxin karo ilaa dhammaan antigen-nada la galiyo.</div>`;
   return `<div class="sr-page" id="srPage${i}">
     <div class="sr-phead">
       <div class="sr-paddr">${hdr}</div>
@@ -2199,7 +2275,7 @@ function srReportPage(s, i){
     <table class="sr-pleg"><thead><tr><th>Range</th><th>Conc. ${escapeHtml(p.unit||"")}</th><th>Explanation</th></tr></thead>
       <tbody>${legend}</tbody></table>
     <div class="sr-pcom"><div class="sr-pcom-t">Comments:</div></div>
-    ${m.cal? "" : `<div class="sr-pinv">Calibrator band lama helin — baaritaanka dib u sameeyso.</div>`}
+    ${flag}
     <div class="sr-psign"><div><div class="sr-sline"></div>Lab Technologist</div>
       <div><div class="sr-sline"></div>Dr. Harith Abdulkadir Sheikh Mohamud</div></div>
   </div>`;
@@ -2224,21 +2300,24 @@ async function srPdfBlobOf(node){
 }
 async function srSave(){
   if(!srState.strips.length || !srState.panel) return;
+  const p = srState.panel, by = state.session.doctor_name || state.session.username;
+  const bad = srState.strips.filter(s=>{ const m=s._m||srMeasure(s); return m.invalid || !m.complete; }).length;
   const noName = srState.strips.filter(s=>!(s._name||"").trim()).length;
-  if(noName){
-    const go = await Swal.fire({icon:"question", title:`${noName} strip magac ma leh`, text:"Ma sii wadaa?",
-      showCancelButton:true, confirmButtonText:"Haa", cancelButtonText:"Maya"});
+  if(bad || noName){
+    const go = await Swal.fire({icon:"warning", title:"Qaar lama kaydin karo",
+      html:`${bad? bad+" strip: INVALID ama qiime maqan<br>":""}${noName? noName+" strip: magac ma leh":""}
+            <br><br>Kuwa diyaarka ah oo keliya ayaa la kaydinayaa.`,
+      showCancelButton:true, confirmButtonText:"Sii wad", cancelButtonText:"Maya"});
     if(!go.isConfirmed) return;
   }
   const btn = document.getElementById("srSave"); btn.disabled = true;
   Swal.fire({title:"Waa la kaydinayaa…", allowOutsideClick:false, didOpen:()=>Swal.showLoading()});
-  const p = srState.panel, by = state.session.doctor_name || state.session.username;
-  let ok=0, fail=0;
+  let ok=0, fail=0, skip=0;
   for(let i=0;i<srState.strips.length;i++){
     const s = srState.strips[i], m = s._m || srMeasure(s);
+    if(m.invalid || !m.complete || !(s._name||"").trim()){ skip++; continue; }
     try{
-      const node = document.getElementById("srPage"+i);
-      const blob = await srPdfBlobOf(node);
+      const blob = await srPdfBlobOf(document.getElementById("srPage"+i));
       const pid = s._patient ? s._patient.id : null;
       const folder = pid || "unlinked";
       const safe = (s._name||"patient").replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,40);
@@ -2247,29 +2326,44 @@ async function srSave(){
       const {error:upErr} = await sb.storage.from(PDF_BUCKET).upload(path, blob, {contentType:"application/pdf", upsert:false});
       if(upErr) throw upErr;
       const {data:pub} = sb.storage.from(PDF_BUCKET).getPublicUrl(path);
+      const resultLine = m.items.map(it=>`${it.name}: ${it.value.toFixed(2)} ${p.unit||""} (R${it.range} ${it.label})`).join("; ");
+      const refLine = (p.ranges||[]).map(r=>`${r.r}: ${r.max===null||r.max===undefined? "≥"+r.min : (r.min? r.min+"–<"+r.max : "<"+r.max)} ${r.label}`).join(" | ");
+
       const pdfId = genId("PDF");
       const {error:fErr} = await sb.from("lab_pdf_files").insert({
-        id:pdfId, patient_id:pid, test_name:p.name, file_name:fileName,
-        storage_path:path, file_url:pub.publicUrl, uploaded_by:by });
+        id:pdfId, patient_id:pid,
+        test_name: p.celiac_link ? "Celiac Disease Test" : p.name,
+        file_name:fileName, storage_path:path, file_url:pub.publicUrl, uploaded_by:by });
       if(fErr) throw fErr;
+
+      if(p.celiac_link && pid){
+        const ctId = genId("CT");
+        const {error:cErr} = await sb.from("lab_celiac_tests").insert({
+          id: ctId, patient_id: pid, result: resultLine, reference_range: refLine,
+          interpretation: "", notes: `Strip scan · Sample ${s._sample||"—"} · panel ${p.name}`,
+          test_date: (srVal("srOrderDate") || new Date().toISOString().slice(0,10)),
+          lab_staff: by, status: "completed", created_by: state.session.username });
+        if(cErr) throw cErr;
+        await logAudit("lab_celiac_tests", ctId, pid, "create", `Celiac strip scan: ${s._name}`);
+      }
+
       const {error:rErr} = await sb.from("lab_strip_tests").insert({
         id: genId("STRIP"), patient_id: pid, patient_name: s._name || null, patient_ref: s._id || null,
-        sample_id: s._sample || null, test_name: p.name,
-        result: m.items.map(it=>`${it.name}: ${it.value.toFixed(2)} (R${it.range})`).join("; "),
+        sample_id: s._sample || null, test_name: p.name, result: resultLine,
         ratio: null, control_area: m.cal ? m.cal.area : null, test_area: null,
         c_pos: +srVal("srC"), t_pos: null, brightness: s.brightness, source: "image",
         pdf_path: path, pdf_url: pub.publicUrl, created_by: by,
-        raw: { panel:p.id, unit:p.unit, scale_k:+srVal("srK"), analytes:m.items,
-               bands:s.bands, specimen:srVal("srSpec"), referred_by:srVal("srRef"),
-               order_date:srVal("srOrderDate"), calibrator_found: !!m.cal } });
+        raw: { panel:p.id, unit:p.unit, calibrated:!!p.calibrated, analytes:m.items, bands:s.bands,
+               specimen:srVal("srSpec"), referred_by:srVal("srRef"), order_date:srVal("srOrderDate"),
+               calibrator_found: !!m.cal } });
       if(rErr) throw rErr;
-      await logAudit("lab_strip_tests", pdfId, pid, "create", `${p.name}: ${s._name||"—"} (${s._id||"—"})`);
       ok++;
     }catch(e){ fail++; console.error("strip save failed", i, e); }
   }
   Swal.close(); btn.disabled = false;
-  if(fail) Swal.fire({icon: ok? "warning":"error", title:`${ok} la kaydiyay, ${fail} way guuldarraysteen`});
-  else toast("success", `${ok} warqadood oo la kaydiyay`);
+  const msg = `${ok} la kaydiyay` + (skip? `, ${skip} la dhaafay` : "") + (fail? `, ${fail} guuldarro` : "");
+  if(fail) Swal.fire({icon: ok? "warning":"error", title: msg});
+  else toast("success", msg);
 }
 
 </script>
