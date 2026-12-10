@@ -296,6 +296,9 @@ table.data-table tr:hover td{background:#FAFAFC;}
 .sr-row{display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start;}
 .sr-lbl{display:block; font-size:12px; color:var(--text-muted); margin-bottom:5px; font-weight:600;}
 .sr-hint{font-size:12.3px; color:var(--text-muted); margin-top:10px;}
+.sr-guide{margin-top:12px; background:#eef6fb; border:1px solid #c9e0ef; color:#17455f; border-radius:10px; padding:11px 14px; font-size:12.5px; line-height:1.6;}
+.sr-guide ul{margin:7px 0 0; padding-left:18px;}
+.sr-guide li{margin-bottom:3px;}
 .sr-warn{background:#fff7e6; border:1px solid #f0d08a; color:#7a5406; border-radius:10px; padding:12px 14px; font-size:13px; line-height:1.55;}
 .sr-pt{margin-top:12px;}
 .sr-pt .ok{background:#eefaf6; border:1px solid #bde7da; border-radius:10px; padding:10px 14px; font-size:13.5px;}
@@ -773,17 +776,28 @@ table.data-table tr:hover td{background:#FAFAFC;}
           </div>
         </div>
         <div class="sr-row" style="margin-top:12px;">
-          <div style="flex:1; min-width:200px;">
-            <label class="sr-lbl">Sawir kamarad (mobile)</label>
-            <input class="input" type="file" id="srCam" accept="image/*" capture="environment">
+          <div style="flex:1.2; min-width:210px;">
+            <input type="file" id="srCam" accept="image/*" capture="environment" style="display:none">
+            <input type="file" id="srFile" accept="image/*" style="display:none">
+            <button class="btn btn-teal btn-block" onclick="document.getElementById('srCam').click()">
+              <i class="bi bi-camera-fill"></i> Kamarad — sawir qaad</button>
           </div>
-          <div style="flex:1; min-width:200px;">
-            <label class="sr-lbl">ama fayl / scan</label>
-            <input class="input" type="file" id="srFile" accept="image/*">
+          <div style="flex:1; min-width:150px;">
+            <button class="btn btn-outline btn-block" onclick="document.getElementById('srFile').click()">
+              <i class="bi bi-image"></i> Sawir hore</button>
           </div>
-          <div style="align-self:flex-end;">
-            <button class="btn btn-teal" id="srGo" disabled onclick="srRun()"><i class="bi bi-upc-scan"></i> Akhri</button>
+          <div style="flex:1; min-width:120px;">
+            <button class="btn btn-teal btn-block" id="srGo" disabled onclick="srRun()"><i class="bi bi-upc-scan"></i> Akhri</button>
           </div>
+        </div>
+        <div class="sr-guide">
+          <b>Sida sawirka loo qaado</b> — tan ayaa saxnaanta go'aamisa:
+          <ul>
+            <li>Ugu badnaan <b>2–3 kaasit</b> sawir kasta. Rack buuxa oo fog ma shaqaynayso — xariiqyadu way isku dhacaan.</li>
+            <li>Telefoonka <b>kor toosan</b> ka qabo (ma aha dhinac), 15–20 cm, strip-yadu shaashadda ha buuxiyaan.</li>
+            <li>Iftiin siman — hadhkaagu yaanu ku dhicin. <b>Flash ha isticmaalin.</b></li>
+            <li>Asal madow ka fiican tahay marmarka cad. Strip-yadu qalalan, siman, isbarbar yaallaan.</li>
+          </ul>
         </div>
         <div class="sr-hint">Strip kasta waa qof. Marka la akhriyo, mid walba magaciisa iyo ID-giisa ku qor — warqad gooni ah ayuu helayaa.</div>
         <div class="sr-row" style="margin-top:10px; align-items:center;">
@@ -2168,13 +2182,19 @@ function initStripReader(){
 
 /* ---------- image ---------- */
 ["srCam","srFile"].forEach(id=>{
-  document.getElementById(id).addEventListener("change", e=>{
+  document.getElementById(id).addEventListener("change", async e=>{
     const f = e.target.files && e.target.files[0]; if(!f) return;
-    const img = new Image();
-    img.onload = ()=>{ srState.img = img; document.getElementById("srGo").disabled = false;
-      srStatus(`Sawirka waa diyaar (${img.width}×${img.height}). Riix "Akhri".`); };
-    img.onerror = ()=> srStatus("Sawirka lama furi karo.");
-    img.src = URL.createObjectURL(f);
+    srStatus("Sawirka waa la furayaa…");
+    try{
+      let img = null;
+      if(window.createImageBitmap){
+        try{ img = await createImageBitmap(f, {imageOrientation:"from-image"}); }catch(_){ img = await createImageBitmap(f); }
+      }
+      if(!img){ img = await new Promise((res,rej)=>{ const i2=new Image(); i2.onload=()=>res(i2); i2.onerror=rej; i2.src=URL.createObjectURL(f); }); }
+      srState.img = img;
+      document.getElementById("srGo").disabled = false;
+      srStatus(`Sawirka waa diyaar (${img.width}×${img.height}). Riix "Akhri".`);
+    }catch(err){ srStatus("Sawirka lama furi karo — mid kale qaad."); }
   });
 });
 
@@ -2182,7 +2202,7 @@ function srRun(){
   if(!srState.img) return;
   srStatus("Waa la akhrinayaa…");
   setTimeout(()=>{
-    const img = srState.img, scale = Math.min(1, 1500/img.width);
+    const img = srState.img, scale = Math.min(1, 2600/img.width);  // keep camera detail
     const cv = document.getElementById("srCanvas");
     cv.width = Math.round(img.width*scale); cv.height = Math.round(img.height*scale);
     const ctx = cv.getContext("2d", {willReadFrequently:true});
@@ -2207,7 +2227,9 @@ function srRun(){
         ctx.strokeStyle = (p && Math.abs(b.pos-(p.calibrator_pos||0))<=tol) ? "#0f766e" : "#c62828";
         ctx.beginPath(); ctx.moveTo(s.x-8, yy); ctx.lineTo(s.x+s.w+8, yy); ctx.stroke(); });
     });
-    srStatus(found.length + " strip ayaa la helay — magaca iyo ID-ga mid walba ku qor.");
+    srRender();
+    const adv = srRetakeAdvice();
+    srStatus(found.length + " strip ayaa la helay — magaca iyo ID-ga mid walba ku qor." + (adv? "  ⚠ " + adv : ""));
     srRender();
   }, 30);
 }
@@ -2292,10 +2314,21 @@ function srStandards(s){
 
 function srQuality(s){
   const issues = [];
+  // resolution: 11 bars (8 standards + 3 antigens) must be separable
+  if(s.h < 420) issues.push("sawirku waa fog — strip-ku " + s.h + " px (ugu yaraan 420)");
+  else if(s.h < 650) issues.push("u dhowow — strip-ku " + s.h + " px (fiican 650+)");
+  if(s.w < 18) issues.push("strip-ku aad buu u dhuuban yahay sawirka");
   if(s.brightness < 110) issues.push("iftiin yar");
+  if(s.brightness > 245) issues.push("dhalaalay (over-exposed)");
   if(s.noise > 0.010) issues.push("noise sare");
   if(s.focus < 0.35) issues.push("ma fiicna (blur)");
   return issues;
+}
+function srRetakeAdvice(){
+  const all = srState.strips.flatMap(s=>srQuality(s));
+  if(!all.length) return "";
+  const u = [...new Set(all.map(x=>x.split(" —")[0]))];
+  return "Sawir cusub qaad: " + u.join(", ") + ".";
 }
 function srMeasure(s){
   const p = srState.panel, tol = +srVal("srTol");
