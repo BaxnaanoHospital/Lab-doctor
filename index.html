@@ -791,6 +791,16 @@ table.data-table tr:hover td{background:#FAFAFC;}
           </div>
         </div>
         <div class="sr-row" style="margin-top:12px;">
+          <div style="flex:1.4; min-width:200px;">
+            <label class="sr-lbl">Magaca bukaanka</label>
+            <input class="input" id="srPtName" placeholder="Magaca oo buuxa" oninput="srApplyPatient()">
+          </div>
+          <div style="flex:1; min-width:140px;">
+            <label class="sr-lbl">BIS ID</label>
+            <input class="input" id="srPtId" placeholder="tusaale 51611" oninput="srApplyPatient()" onchange="srApplyPatient(true)">
+          </div>
+        </div>
+        <div class="sr-row" style="margin-top:12px;">
           <div style="flex:1.2; min-width:210px;">
             <input type="file" id="srCam" accept="image/*" capture="environment" style="display:none">
             <input type="file" id="srFile" accept="image/*" style="display:none">
@@ -2427,6 +2437,7 @@ function srRun(){
         ctx.stroke(); });
     });
     srRender();
+    srApplyPatient(!!srState.ptId);
     srStatus(found.length + " cassette ayaa la helay — magaca iyo ID-ga mid walba ku qor."
              + (srState._recovered ? "  (sawirka waa la saxay si otomaatig ah)" : ""));
     srAssist();
@@ -2637,7 +2648,7 @@ async function srPickCassette(i){
   if(error){ Swal.fire({icon:"error", title:"Lama kaydin", text:error.message}); return; }
   p.curve = curve;
   srState.strips.forEach(x=>{ x._crop = x._crop; });
-  srClassify(); srRender();
+  srClassify(); srApplyPatient(true); srRender();
   toast("success","Nooca cassette-ka waa la kaydiyay — mar dambe si toos ah ayuu u garanayaa");
 }
 async function srForgetCassette(){
@@ -2835,6 +2846,20 @@ function srSetVal(i, idx, v){
   if(badge){ const m=s._m; badge.className = "sr-pill " + (m.invalid? "sr-inv" : (m.ready? "sr-neg":"sr-weak"));
     badge.textContent = m.invalid? "INVALID" : (m.ready? "Diyaar" : (m.complete? "Hubi" : "Qiime maqan")); }
 }
+/* ---------- patient first: name + BIS ID typed once, applied to the cassette ---------- */
+function srApplyPatient(lookup){
+  const nm = (document.getElementById("srPtName")?.value || "").trim();
+  const id = (document.getElementById("srPtId")?.value || "").trim();
+  srState.ptName = nm; srState.ptId = id;
+  const mine = srState.strips.map((s,i)=>({s,i})).filter(o=>o.s._type === "match");
+  if(mine.length !== 1) return;            // several cassettes -> keep per-cassette entry
+  const {s,i} = mine[0];
+  if(nm) s._name = nm;
+  if(id) s._id = id;
+  if(srState.strips.length) srRender();
+  if(lookup && id) srLookup(i);
+}
+
 /* ---------- staff view vs developer view ---------- */
 function srDev(){ try{ return localStorage.getItem("cslab_dev") === "1"; }catch(e){ return false; } }
 function srSetDev(v){
