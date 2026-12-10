@@ -2233,19 +2233,37 @@ function srRangeOf(panel, v){
   return rs[0] || {r:0, label:"—"};
 }
 /* ---------- standard curve (manufacturer method: 5 standard lines per cassette) ---------- */
+function srMasterConc(panel, grayC){
+  // concentration from the Biocheck master ladder (gray_c <-> kU/l), log-linear between anchors
+  const t = ((panel.curve||{}).master || []).slice().sort((a,b)=>a[0]-b[0]);
+  if(t.length < 2 || grayC === null || grayC === undefined) return null;
+  if(grayC <= t[0][0]) return +t[0][1];
+  if(grayC >= t[t.length-1][0]) return +t[t.length-1][1];
+  for(let i=1;i<t.length;i++){
+    if(grayC <= t[i][0]){
+      const [x0,y0] = t[i-1], [x1,y1] = t[i];
+      if(x1 === x0) return +y1;
+      const f = (grayC - x0)/(x1 - x0);
+      const v = Math.pow(10, Math.log10(Math.max(y0,1e-6)) + f*(Math.log10(Math.max(y1,1e-6)) - Math.log10(Math.max(y0,1e-6))));
+      return +v.toFixed(2);
+    }
+  }
+  return null;
+}
 function srFitCurve(points){
-  // points: [{x: signal (OD area), y: conc kU/l}] -> log-log linear fit
+  // maps this cassette's measured signal onto the fixed gray_c scale
+  // using the anchor standards (205/170/135/100). Linear in log(signal).
   const pts = points.filter(p=>p.x>0 && p.y>0);
   if(pts.length < 2) return null;
-  const X = pts.map(p=>Math.log10(p.x)), Y = pts.map(p=>Math.log10(p.y));
+  const X = pts.map(p=>Math.log10(p.x)), Y = pts.map(p=>p.y);
   const n = X.length, mx = X.reduce((a,b)=>a+b,0)/n, my = Y.reduce((a,b)=>a+b,0)/n;
   let sxy=0, sxx=0, syy=0;
   for(let i=0;i<n;i++){ sxy+=(X[i]-mx)*(Y[i]-my); sxx+=(X[i]-mx)**2; syy+=(Y[i]-my)**2; }
   if(sxx === 0) return null;
   const b = sxy/sxx, a = my - b*mx;
-  const r2 = syy>0 ? +( (sxy*sxy)/(sxx*syy) ).toFixed(4) : 1;
-  return { model:"loglog", a:+a.toFixed(5), b:+b.toFixed(5), r2, n,
-           conc: x => (x>0 ? +Math.pow(10, a + b*Math.log10(x)).toFixed(2) : 0) };
+  const r2 = syy>0 ? +((sxy*sxy)/(sxx*syy)).toFixed(4) : 1;
+  return { model:"signal->gray_c", a:+a.toFixed(4), b:+b.toFixed(4), r2, n,
+           grayC: x => (x>0 ? a + b*Math.log10(x) : null) };
 }
 function srStandards(s){
   const p = srState.panel;
@@ -2255,13 +2273,13 @@ function srStandards(s){
     if(d.pos === null || d.pos === undefined) return {...d, band:null};
     return {...d, band: srNear(s.bands, d.pos, tol)};
   });
-  const usable = found.filter(f=>f.band && f.conc !== null && f.conc !== undefined);
-  const curve = srFitCurve(usable.map(f=>({x:f.band.area, y:f.conc})));
-  const req = (p?.curve?.min_standards) ?? 4;
-  const minR2 = (p?.curve?.min_r2) ?? 0.98;
+  const usable = found.filter(f=>f.band && f.gray_c !== null && f.gray_c !== undefined);
+  const curve = srFitCurve(usable.map(f=>({x:f.band.area, y:f.gray_c})));
+  const req = (p?.curve?.min_standards) ?? 3;
+  const minR2 = (p?.curve?.min_r2) ?? 0.95;
   let monotonic = true;
   for(let i=1;i<usable.length;i++){
-    if(usable[i].conc > usable[i-1].conc && usable[i].band.area < usable[i-1].band.area) monotonic = false;
+    if(usable[i].gray_c > usable[i-1].gray_c && usable[i].band.area < usable[i-1].band.area) monotonic = false;
   }
   const valid = !!curve && usable.length >= req && curve.r2 >= minR2 && monotonic;
   return { defs:found, usable, curve, valid,
@@ -2287,14 +2305,15 @@ function srMeasure(s){
     const manual = (s._vals && s._vals[idx] !== undefined && s._vals[idx] !== "") ? +s._vals[idx] : null;
     const band = (a.pos === null || a.pos === undefined) ? null : srNear(s.bands, a.pos, tol);
     const signal = band ? band.area : null;                 // background-corrected OD area
-    let auto = null;
+    let auto = null, grayC = null;
     if(std.valid && std.curve && signal !== null){
-      auto = std.curve.conc(signal);
-      if(p.lld && auto < p.lld) auto = +p.lld;              // lower limit of detection
+      grayC = +std.curve.grayC(signal).toFixed(1);
+      auto = srMasterConc(p, grayC);
+      if(auto !== null && p.lld && auto < p.lld) auto = +p.lld;   // lower limit of detection
     }
     const value = (manual !== null && !isNaN(manual)) ? manual : auto;
     const rng = (value === null) ? null : srRangeOf(p, value);
-    return { name:a.name, pos:a.pos ?? null, band_pos: band? band.pos : null,
+    return { name:a.name, pos:a.pos ?? null, band_pos: band? band.pos : null, gray_c: grayC,
              od: band? band.od : null, signal, snr: band? band.snr : null,
              value, range: rng? rng.r : null, label: rng? rng.label : null,
              source: (manual !== null && !isNaN(manual)) ? "manual" : (auto !== null ? "auto" : "none") };
@@ -2414,7 +2433,7 @@ function srRender(){
       return `<div class="sr-vrow">
         <span>${escapeHtml(a.name)}
           <small class="sr-det">${it.pos===null? "meel lama qeexin"
-            : `pos ${it.pos}${it.od!==null? ` · OD ${it.od.toFixed(4)} · signal ${it.signal.toFixed(3)} · SNR ${it.snr}` : " · xariiq lama helin"}`}</small>
+            : `pos ${it.pos}${it.od!==null? ` · OD ${it.od.toFixed(4)} · signal ${it.signal.toFixed(3)}${it.gray_c!==null&&it.gray_c!==undefined? ` · gray_c ${it.gray_c}`:""} · SNR ${it.snr}` : " · xariiq lama helin"}`}</small>
         </span>
         <input class="input" style="width:88px" value="${it.source==="manual"? it.value : (it.value ?? "")}"
                placeholder="${p.unit||""}" oninput="srSetVal(${i}, ${idx}, this.value)">
