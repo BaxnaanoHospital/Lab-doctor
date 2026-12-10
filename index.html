@@ -2001,7 +2001,7 @@ function analyzeStrips(img, opt) {
   opt = Object.assign({
     chan: 4, satMax: 0.30, briMin: 90, greenMax: 14,
     minLen: 120, minThick: 7, minAspect: 4,
-    edgeFrac: 0.06, snrMin: 3.0, minOD: 0.012, maxBandFrac: 0.10, stepRel: null
+    edgeFrac: 0.012, noiseEdge: 0.06, snrMin: 3.0, minOD: 0.012, maxBandFrac: 0.10, stepRel: null
   }, opt || {});
   const { data, width: W, height: H } = img, C = opt.chan;
   const gi = i => data[i + 1] - (data[i] + data[i + 2]) / 2;
@@ -2132,7 +2132,7 @@ function analyzeStrips(img, opt) {
 
     let noise = 0;
     for (let pass = 0; pass < 2; pass++) {
-      const pool = od.filter((v, i) => i > n * opt.edgeFrac && i < n * (1 - opt.edgeFrac) && (pass === 0 || v < 3 * noise));
+      const pool = od.filter((v, i) => i > n * opt.noiseEdge && i < n * (1 - opt.noiseEdge) && (pass === 0 || v < 3 * noise));
       if (!pool.length) break;
       const med = median(pool);
       noise = 1.4826 * median(pool.map(v => Math.abs(v - med))) || 0.004;
@@ -2144,7 +2144,7 @@ function analyzeStrips(img, opt) {
     focus = +(focus / Math.max(1, n - 2)).toFixed(3);
 
     const thr = Math.max(opt.snrMin * noise, opt.minOD);
-    const edge = Math.round(n * opt.edgeFrac);
+    const edge = Math.max(2, Math.round(n * opt.edgeFrac));
     const maxW = stepPx ? Math.round(stepPx * 1.6) : Math.round(n * opt.maxBandFrac);
     const sep = stepPx ? Math.max(3, Math.round(stepPx * 0.6)) : 6;
     const bands = [];
@@ -2186,8 +2186,29 @@ function analyzeStrips(img, opt) {
     }
     bands.sort((p, q) => q.area - p.area);
 
+    // cassette body colour (used to tell cassette types apart, e.g. 43AL vs 74EK)
+    const pad = Math.round(t * 1.4);
+    const rx0 = horiz ? o.x : Math.max(0, o.x - pad), rx1 = horiz ? o.x + o.w - 1 : Math.min(W - 1, o.x + o.w - 1 + pad);
+    const ry0 = horiz ? Math.max(0, o.y - pad) : o.y, ry1 = horiz ? Math.min(H - 1, o.y + o.h - 1 + pad) : o.y + o.h - 1;
+    const bR = [], bG = [], bB = [];
+    for (let y = ry0; y <= ry1; y += 2) for (let x = rx0; x <= rx1; x += 2) {
+      if (x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h) continue;   // skip the window
+      const i = (y * W + x) * C, r = data[i], g = data[i + 1], b = data[i + 2];
+      if (g - (r + b) / 2 > 15 && g > 70) { bR.push(r); bG.push(g); bB.push(b); }
+    }
+    const body = bR.length >= 25 ? { r: Math.round(median(bR)), g: Math.round(median(bG)), b: Math.round(median(bB)), n: bR.length } : null;
+    // the membrane itself is a white reference in every photo, so the ratio below
+    // does not move when the light or the phone's white balance changes
+    const wR = [], wG = [];
+    for (let y = o.y; y < o.y + o.h; y += 2) for (let x = o.x; x < o.x + o.w; x += 2) {
+      const i = (y * W + x) * C; wR.push(data[i]); wG.push(data[i + 1]);
+    }
+    const ref = wR.length ? (median(wR) / Math.max(1, median(wG))) : null;
+
     out.push({
       x: o.x, y: o.y, w: t, h: n,                     // w = thickness, h = length (profile)
+      body, ref: ref ? +ref.toFixed(3) : null,
+      rg: (body && ref) ? +((body.r / Math.max(1, body.g)) / ref).toFixed(3) : (body ? +(body.r / Math.max(1, body.g)).toFixed(3) : null),
       bx: o.x, by: o.y, bw: o.w, bh: o.h, horiz,      // true window box on the canvas
       rack: rackFound ? { x: X0, y: Y0, w: X1 - X0 + 1, h: Y1 - Y0 + 1 } : null,
       brightness: +(prof.reduce((s2, v) => s2 + v, 0) / n).toFixed(1),
@@ -2199,7 +2220,7 @@ function analyzeStrips(img, opt) {
 }
 
 
-const srState = { img:null, clean:null, strips:[], panels:[], panel:null, repNo:null, comments:"" };
+const srState = { img:null, clean:null, strips:[], families:[], panels:[], panel:null, repNo:null, comments:"" };
 
 function srStatus(m){ const e=document.getElementById("srStatus"); if(e) e.textContent = m||""; }
 function srVal(id){ return (document.getElementById(id)?.value || "").trim(); }
@@ -2352,6 +2373,7 @@ function srRun(){
     const found = analyzeStrips({data:d.data, width:cv.width, height:cv.height}, {chan:4, stepRel:gstep});
     found.forEach(f=>{ const old = srState.strips.find(o=>Math.abs(o.x-f.x)<12); if(old){ f._name=old._name; f._id=old._id; f._sample=old._sample; f._patient=old._patient; } });
     srState.strips = found;
+    srClassify();
     document.getElementById("srCanvasCard").style.display = found.length ? "" : "none";
     if(!found.length){
       srStatus("Strip lama helin — iftiinka kordhi ama scan isticmaal.");
@@ -2395,58 +2417,56 @@ function srLearn(){
 }
 
 /* ---------- measurement ---------- */
-function srPitch(s, g){
-  // Measure the bar spacing from the strip itself. The standard bars are evenly
-  // spaced, so a constant pitch that four or more bars sit on is the real spacing
-  // in THIS photo — it does not depend on how much of the window was detected.
-  const pos = s.bands.map(b=>b.pos).sort((a,b)=>a-b);
-  if(pos.length < 4) return null;
-  const lo = g.step_rel*0.70, hi = g.step_rel*1.45;
+function srPitch(bandPos, g, start){
+  // Measure the bar spacing from this strip. The 11 slots are evenly spaced on the
+  // membrane, so the pitch that most bars sit on is the real spacing in THIS image —
+  // it does not depend on how much of the window was detected.
+  const ps = bandPos.slice().sort((a,b)=>a-b);
+  if(ps.length < 3) return null;
+  const lo = g.step_rel*0.75, hi = g.step_rel*1.30;
   let best = null;
-  for(let i=0;i<pos.length;i++){
-    for(let j=i+1;j<pos.length;j++){
-      const d = pos[j]-pos[i];
-      if(d < lo || d > hi) continue;
-      let hits = 0, err = 0;
-      for(let k=0;k<=g.slots;k++){
-        const q = pos[i] + k*d;
-        if(q > 1) break;
-        let m = null;
-        pos.forEach(p2=>{ if(m===null || Math.abs(p2-q) < Math.abs(m-q)) m = p2; });
-        if(m!==null && Math.abs(m-q) <= d*0.30){ hits++; err += Math.abs(m-q); }
-      }
-      if(hits >= 4 && (!best || hits > best.hits || (hits===best.hits && err < best.err)))
-        best = { start:+pos[i].toFixed(4), step:+d.toFixed(4), hits, err:+err.toFixed(4) };
+  for(let t=0; t<=80; t++){
+    const d = lo + (hi-lo)*t/80;
+    let hits = 0, err = 0;
+    for(let k=0; k<g.slots; k++){
+      const q = start + k*d;
+      if(q > 1) break;
+      let m = null;
+      ps.forEach(v=>{ if(m===null || Math.abs(v-q) < Math.abs(m-q)) m = v; });
+      if(m!==null && Math.abs(m-q) <= d*0.28){ hits++; err += Math.abs(m-q); }
     }
+    if(hits >= 3 && (!best || hits > best.hits || (hits===best.hits && err < best.err)))
+      best = { step:+d.toFixed(5), hits, err:+err.toFixed(4) };
   }
   return best;
 }
 function srGrid(s){
-  // Lay the Biocheck slot grid using the alignment marker (the strongest, widest band
-  // near one end of the membrane). Handles a strip laid either way round.
+  // Slot 1 is the first calibrator bar (500 kU/l) — the darkest bar on the strip and the
+  // one nearest one end of the window. Measured on the Biocheck chip exports and on the
+  // EPSON rack scan: 11 slots, even spacing, slot 1 at ~0.029 of the window from that end.
   const p = srState.panel, g = (p && p.curve && p.curve.grid) || null;
   if(!g || !s.bands.length) return null;
-  const meas = srPitch(s, g);
-  const stepUse = (meas && Math.abs(meas.step - g.step_rel) <= 0.35*g.step_rel) ? meas.step : g.step_rel;
-  const tolUse = Math.max(g.tol_rel, stepUse*0.33);
-  const span = stepUse * g.slots;                 // bars occupy this much of the strip
+  const first = (g.slot1_rel !== undefined && g.slot1_rel !== null) ? g.slot1_rel : (g.marker_rel || 0.03);
   const strongest = s.bands.reduce((a,b)=> b.area > a.area ? b : a);
   const tryEnd = (flip) => {
     const pos = b => flip ? (1 - b.pos) : b.pos;
-    const head = s.bands.filter(b => pos(b) < g.marker_rel + 3*stepUse);
+    const head = s.bands.filter(b => pos(b) <= first + 2.5*g.step_rel);
     if(!head.length) return null;
-    const marker = head.reduce((a,b)=> b.area > a.area ? b : a);
-    if(pos(marker) + span > 0.99) return null;
-    // the marker should be the strongest bar, or close to it
-    const score = marker.area / (strongest.area || 1);
+    const anchor = head.reduce((a,b)=> b.area > a.area ? b : a);     // slot 1 = std1
+    const a0 = pos(anchor);
+    const meas = srPitch(s.bands.map(pos), g, a0);
+    const step = meas ? meas.step : g.step_rel;
+    if(a0 + (g.slots-1)*step > 0.995) return null;
     const slots = [];
-    for(let k=1; k<=g.slots; k++){
-      const q = pos(marker) + k*stepUse;
+    for(let k=0; k<g.slots; k++){
+      const q = a0 + k*step;
       slots.push(+(flip ? (1-q) : q).toFixed(4));
     }
-    return { marker: +pos(marker).toFixed(4), flipped: flip, step: +stepUse.toFixed(4),
-             measured: stepUse !== g.step_rel, bars: meas? meas.hits : 0,
-             tol: +tolUse.toFixed(4), slots, score: +score.toFixed(2) };
+    return { marker: +a0.toFixed(4), flipped: flip, step: +step.toFixed(4),
+             measured: !!meas, bars: meas ? meas.hits : 0,
+             tol: +Math.max(g.tol_rel, step*0.33).toFixed(4), slots,
+             score: +(anchor.area / (strongest.area || 1)).toFixed(2),
+             pxPerSlot: Math.round(step * s.h) };
   };
   const a = tryEnd(false), b = tryEnd(true);
   if(a && b) return (b.score > a.score * 1.2) ? b : a;
@@ -2524,12 +2544,90 @@ function srStandards(s){
                  : curve.r2 < minR2 ? `R² ${curve.r2} < ${minR2}` : "" };
 }
 
-function srQuality(s){
+/* ---------- cassette type (e.g. 43AL vs 74EK): the body colour tells them apart ---------- */
+function srTypeFamilies(strips){
+  const vals = strips.map(x=>x.rg).filter(v=>v!==null && v!==undefined).sort((a,b)=>a-b);
+  if(!vals.length) return [];
+  const fams = [[vals[0]]];
+  for(let i=1;i<vals.length;i++){
+    if(vals[i]-vals[i-1] > 0.055) fams.push([vals[i]]); else fams[fams.length-1].push(vals[i]);
+  }
+  return fams.map(f=>({ lo:+f[0].toFixed(3), hi:+f[f.length-1].toFixed(3),
+                        mid:+((f[0]+f[f.length-1])/2).toFixed(3), n:f.length }));
+}
+function srClassify(){
+  const p = srState.panel;
+  const ref = (p && p.curve && p.curve.cassette) || null;
+  srState.families = srTypeFamilies(srState.strips);
+  srState.strips.forEach(s=>{
+    if(s.rg === null || s.rg === undefined){ s._type = "unknown"; return; }
+    if(ref && ref.rg !== null && ref.rg !== undefined){
+      s._type = Math.abs(s.rg - ref.rg) <= (ref.tol ?? 0.06) ? "match" : "other";
+    }else{
+      s._type = (srState.families.length <= 1) ? "match" : "unset";
+    }
+  });
+  // a saved signature that matches nothing (different light, different box) must not
+  // silently throw the whole rack away — fall back to asking once more
+  if(ref && srState.strips.length && !srState.strips.some(x=>x._type === "match")){
+    srState.strips.forEach(x=>{ x._type = (srState.families.length <= 1) ? "match" : "unset"; });
+    srState._refMiss = true;
+  } else srState._refMiss = false;
+}
+function srTypeBanner(){
+  const p = srState.panel;
+  const ref = (p && p.curve && p.curve.cassette) || null;
+  if(ref){
+    const other = srState.strips.filter(x=>x._type === "other").length;
+    if(!other) return "";
+    return `<div class="sr-warnbox" style="margin-bottom:10px">
+      ${other} cassette oo nooc kale ah ayaa sawirka ku jira (ma aha ${escapeHtml(ref.code||"kan la cabbiray")}).
+      Lama cabbirin, warqadna looma samaynayo.
+      <button class="btn btn-outline btn-sm" style="margin-top:6px" onclick="srForgetCassette()">Nooca dib u dooro</button>
+    </div>`;
+  }
+  if(!srState.strips.some(x=>x._type === "unset")) return "";
+  return `<div class="sr-warnbox" style="margin-bottom:10px">
+    ${srState._refMiss? "Nooca cassette-ka la kaydiyay lagama helin sawirkan. " : ""}
+    Sawirka wuxuu leeyahay cassette nooc ka badan. <b>Riix "Kan waa ${escapeHtml((p||{}).name||"")}"</b>
+    strip-ka saxda ah — hal mar ayaa la doortaa, ka dibna si toos ah ayuu u garanayaa.</div>`;
+}
+async function srPickCassette(i){
+  const p = srState.panel, s = srState.strips[i];
+  if(!p || !s || s.rg === null || s.rg === undefined) return;
+  const r = await Swal.fire({title:"Summadda cassette-ka", input:"text",
+    inputValue:"43AL", inputPlaceholder:"tusaale 43AL",
+    text:"Waxa ku qoran cassette-ka dhiniciisa.",
+    showCancelButton:true, confirmButtonText:"Kaydi"});
+  if(!r.isConfirmed) return;
+  const curve = Object.assign({}, p.curve||{});
+  curve.cassette = { rg:s.rg, tol:0.06, code:(r.value||"").trim().toUpperCase(),
+                     saved_at:new Date().toISOString() };
+  const {error} = await sb.from("lab_strip_panels").update({curve, updated_at:new Date().toISOString()}).eq("id", p.id);
+  if(error){ Swal.fire({icon:"error", title:"Lama kaydin", text:error.message}); return; }
+  p.curve = curve;
+  srState.strips.forEach(x=>{ x._crop = x._crop; });
+  srClassify(); srRender();
+  toast("success","Nooca cassette-ka waa la kaydiyay — mar dambe si toos ah ayuu u garanayaa");
+}
+async function srForgetCassette(){
+  const p = srState.panel; if(!p || !p.curve) return;
+  const curve = Object.assign({}, p.curve); delete curve.cassette;
+  const {error} = await sb.from("lab_strip_panels").update({curve, updated_at:new Date().toISOString()}).eq("id", p.id);
+  if(error){ Swal.fire({icon:"error", title:"Lama bedelin", text:error.message}); return; }
+  p.curve = curve; srClassify(); srRender();
+}
+
+function srQuality(s, grid){
   const issues = [];
-  // resolution: 11 bars (8 standards + 3 antigens) must be separable
-  if(s.h < 420) issues.push("sawirku waa fog — strip-ku " + s.h + " px (ugu yaraan 420)");
-  else if(s.h < 650) issues.push("u dhowow — strip-ku " + s.h + " px (fiican 650+)");
-  if(s.w < 18) issues.push("strip-ku aad buu u dhuuban yahay sawirka");
+  // resolution that matters is px between two neighbouring bars, not the strip length
+  const g = (srState.panel && srState.panel.curve && srState.panel.curve.grid) || {};
+  const good = g.px_per_slot_good || 18, min = g.px_per_slot_min || 10;
+  const px = grid ? grid.pxPerSlot : Math.round((g.step_rel || 0.033) * s.h);
+  s._pxSlot = px;
+  if(px < min) issues.push(`sawirku waa fog — ${px} px/xariiq (ugu yaraan ${min})`);
+  else if(px < good) issues.push(`u dhowow — ${px} px/xariiq (fiican ${good}+)`);
+  if(s.w < 14) issues.push("strip-ku aad buu u dhuuban yahay sawirka");
   if(s.brightness < 110) issues.push("iftiin yar");
   if(s.brightness > 245) issues.push("dhalaalay (over-exposed)");
   if(s.noise > 0.010) issues.push("noise sare");
@@ -2545,6 +2643,13 @@ function srRetakeAdvice(){
 function srMeasure(s){
   const p = srState.panel, tol = +srVal("srTol");
   if(!p) return {items:[], issues:[], uncertain:true, invalid:true, ready:false};
+  if(s._type === "other" || s._type === "unset"){
+    return { std:{defs:[], usable:[], curve:null, valid:false, grid:null,
+                  reason: s._type==="other" ? "nooc cassette kale" : "nooca cassette-ka weli lama dooran"},
+             items:(p.analytes||[]).map(a=>({name:a.name, pos:null, band_pos:null, gray_c:null,
+                    od:null, signal:null, snr:null, value:null, range:null, label:null, source:"none"})),
+             issues:[], uncertain:true, invalid:true, ready:false, complete:false, skipped:true };
+  }
   const std = srStandards(s);
   const items = (p.analytes||[]).map((a,idx)=>{
     const manual = (s._vals && s._vals[idx] !== undefined && s._vals[idx] !== "") ? +s._vals[idx] : null;
@@ -2571,7 +2676,7 @@ function srMeasure(s){
              value, range: rng? rng.r : null, label: rng? rng.label : null,
              source: (manual !== null && !isNaN(manual)) ? "manual" : (auto !== null ? "auto" : "none") };
   });
-  const issues = srQuality(s);
+  const issues = srQuality(s, std.grid);
   if(!std.valid && std.reason) issues.push("curve: " + std.reason);
   const complete = items.every(it => it.value !== null);
   const uncertain = issues.length > 0;
@@ -2700,32 +2805,77 @@ function srSetVal(i, idx, v){
   if(badge){ const m=s._m; badge.className = "sr-pill " + (m.invalid? "sr-inv" : (m.ready? "sr-neg":"sr-weak"));
     badge.textContent = m.invalid? "INVALID" : (m.ready? "Diyaar" : (m.complete? "Hubi" : "Qiime maqan")); }
 }
+function srDebug(s, i, m){
+  const g = m.std ? m.std.grid : null;
+  const p = srState.panel;
+  const row = (k,v)=>`<tr><td>${k}</td><td>${v}</td></tr>`;
+  const slots = (p && p.curve && p.curve.grid && g) ? (p.curve.grid.slot_order||[]).map((nm,k)=>{
+    const pos = g.slots[k];
+    const b = srNear(s.bands, pos, g.tol);
+    return `<tr><td>${k+1} ${nm}</td><td>${pos.toFixed(4)}</td><td>${b? b.pos.toFixed(4):"—"}</td>
+            <td>${b? b.od.toFixed(4):"—"}</td><td>${b? b.area.toFixed(3):"—"}</td><td>${b? b.snr:"—"}</td></tr>`;
+  }).join("") : "";
+  return `<details class="sr-bm"><summary>Faahfaahin farsamo (debug)</summary>
+    <table class="sr-kv">
+      ${row("Nooca cassette", (s._type||"—") + (s.rg!==null? " · R/G "+s.rg : ""))}
+      ${row("Jiho", s.horiz? "jiifa":"taagan")}
+      ${row("Goob (x,y,w,h)", `${s.bx}, ${s.by}, ${s.bw}, ${s.bh}`)}
+      ${row("Dhererka daaqadda", s.h + " px · dhumucda " + s.w + " px")}
+      ${row("px/xariiq", (s._pxSlot ?? "—") + (g? " (step "+g.step+")" : ""))}
+      ${row("Iftiin / noise / focus", `${s.brightness} / ${s.noise} / ${s.focus}`)}
+      ${row("Threshold (OD)", s.threshold)}
+      ${row("Xariiqyo la helay", s.bands.length + " / 11 la filayo")}
+      ${row("Grid", g? `marker ${g.marker}${g.flipped? " (rogan)":""} · step ${g.step}${g.measured? " (la cabbiray, "+g.bars+" xariiq)":" (qiimaha caadiga)"}` : "lama dhisin")}
+      ${row("Standard curve", m.std && m.std.valid? `shaqaynaysa · R² ${m.std.curve.r2} · ${m.std.usable.length} standard`
+            : "ma shaqaynayso — " + escapeHtml((m.std&&m.std.reason)||"—"))}
+    </table>
+    ${slots? `<table class="sr-kv" style="margin-top:6px">
+      <tr><td><b>slot</b></td><td><b>la filayo</b></td><td><b>la helay</b></td><td><b>OD</b></td><td><b>signal</b></td><td><b>SNR</b></td></tr>
+      ${slots}</table>`:""}
+    <table class="sr-kv" style="margin-top:6px">
+      <tr><td><b>pos</b></td><td><b>OD</b></td><td><b>signal</b></td><td><b>SNR</b></td><td><b>w</b></td></tr>
+      ${s.bands.slice().sort((a,b)=>a.pos-b.pos).map(b=>`<tr><td>${b.pos.toFixed(4)}</td><td>${b.od.toFixed(4)}</td><td>${b.area.toFixed(3)}</td><td>${b.snr}</td><td>${b.width}</td></tr>`).join("")}
+    </table></details>`;
+}
+
 function srRender(){
   const p = srState.panel;
-  document.getElementById("srStrips").innerHTML = srState.strips.map((s,i)=>{
+  const banner = srTypeBanner();
+  document.getElementById("srStrips").innerHTML = banner + srState.strips.map((s,i)=>{
     const m = srMeasure(s); s._m = m;
     s._crop = s._crop || srLabelCrop(s);
+    const head = `<h4>Strip ${i+1} <span class="sr-pill ${m.skipped? "sr-weak" : (m.invalid? "sr-inv" : (m.ready? "sr-neg":"sr-weak"))}" id="srBadge${i}">${
+      m.skipped ? (s._type==="other"? "Nooc kale" : "Nooc lama dooran")
+                : (m.invalid? "INVALID" : (m.ready? "Diyaar" : (m.complete? "Hubi" : "Qiime maqan")))}</span></h4>`;
+    const crop = s._crop? `<img class="sr-crop" id="srCrop${i}" src="${s._crop}" alt="label">
+        <div class="sr-hint" style="margin-top:4px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <span>Summada strip-ka — ka akhri ID-ga oo hoos ku qor.</span>
+          <button class="btn btn-outline btn-sm" onclick="srRotate(${i})"><i class="bi bi-arrow-repeat"></i> Rogo</button>
+        </div>`:"";
+    if(m.skipped){
+      return `<div class="sr-card" style="opacity:.75">${head}${crop}
+        ${s._type==="other"
+          ? `<div class="sr-hint" style="margin-top:6px">Cassette-kan nooc kale ayuu yahay — lama cabbirin.</div>`
+          : `<button class="btn btn-outline btn-sm" style="margin-top:8px" onclick="srPickCassette(${i})">Kan waa ${escapeHtml((p||{}).name||"")}</button>`}
+        ${srDebug(s,i,m)}</div>`;
+    }
     const vals = (p?.analytes||[]).map((a,idx)=>{
       const it = m.items[idx] || {};
       return `<div class="sr-vrow">
         <span>${escapeHtml(a.name)}
           <small class="sr-det">${it.pos===null? "meel lama qeexin"
-            : `pos ${it.pos}${it.od!==null? ` · OD ${it.od.toFixed(4)} · signal ${it.signal.toFixed(3)}${it.gray_c!==null&&it.gray_c!==undefined? ` · gray_c ${it.gray_c}${it.extrapolated? " · <3.0 (extrapolated)":""}`:""} · SNR ${it.snr}` : " · xariiq lama helin"}`}</small>
+            : (it.od!==null? `OD ${it.od.toFixed(4)} · SNR ${it.snr}${it.extrapolated? " · <3.0 (extrapolated)":""}` : "xariiq lama helin")}</small>
         </span>
         <input class="input" style="width:88px" value="${it.source==="manual"? it.value : (it.value ?? "")}"
                placeholder="${p.unit||""}" oninput="srSetVal(${i}, ${idx}, this.value)">
         <span class="sr-rg">${it.range===null||it.range===undefined? "—" : "R"+it.range}</span>
       </div>`;
     }).join("");
-    const badgeCls = m.invalid? "sr-inv" : (m.ready? "sr-neg" : "sr-weak");
-    const badgeTxt = m.invalid? "INVALID" : (m.ready? "Diyaar" : (m.complete? "Hubi" : "Qiime maqan"));
+    const line = m.std.valid
+      ? `Standard curve: waa fiican yahay (R² ${m.std.curve.r2}, ${m.std.usable.length} standard).`
+      : `Standard curve: ma shaqaynayso — ${escapeHtml(m.std.reason||"")}.`;
     return `<div class="sr-card">
-      <h4>Strip ${i+1} <span class="sr-pill ${badgeCls}" id="srBadge${i}">${badgeTxt}</span></h4>
-      ${s._crop? `<img class="sr-crop" id="srCrop${i}" src="${s._crop}" alt="label">
-        <div class="sr-hint" style="margin-top:4px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span>Summada strip-ka — ka akhri ID-ga oo hoos ku qor.</span>
-          <button class="btn btn-outline btn-sm" onclick="srRotate(${i})"><i class="bi bi-arrow-repeat"></i> Rogo</button>
-        </div>`:""}
+      ${head}${crop}
       <label class="sr-lbl" style="margin-top:8px;">ID / Patient No</label>
       <input class="input" value="${escapeHtml(s._id||"")}" placeholder="tusaale 51439"
              oninput="srState.strips[${i}]._id=this.value" onchange="srLookup(${i})">
@@ -2738,18 +2888,7 @@ function srRender(){
       ${s._patient? `<div class="sr-hint" style="color:#12805f">✓ Diiwaan: ${escapeHtml(s._patient.name||"")} · ${escapeHtml(s._patient.patient_number||"")}</div>`
                   : (s._id? `<div class="sr-hint" style="color:#9a6a06">Diiwaan lama helin — warqaddu way samaysmaysaa, bukaanka laguma xidhayo.</div>`:"")}
       ${srSpark(s)}
-      <div class="sr-q">Iftiin ${s.brightness} · noise ${s.noise} · focus ${s.focus} · bands ${s.bands.length}</div>
-      <div class="sr-curve ${m.std.valid? "ok":"bad"}">
-        ${m.std.grid? `Grid: marker ${m.std.grid.marker.toFixed(3)}${m.std.grid.flipped? " (rogan)":""} · step ${m.std.grid.step}${m.std.grid.measured? " (la cabbiray, "+m.std.grid.bars+" xariiq)":""} · ${m.std.grid.slots.length} slot<br>`
-                     : `Grid: marker lama helin — xariiqyadu ma muuqdaan<br>`}
-        Standard curve: ${m.std.valid
-          ? `shaqaynaysa · ${m.std.usable.length}/${(p.standards||[]).length} standard · R² ${m.std.curve.r2}`
-          : `ma shaqaynayso — ${escapeHtml(m.std.reason||"")}`}
-      </div>
-      <details class="sr-bm"><summary>Xariiqyada la helay (${s.bands.length})</summary>
-        <table class="sr-kv"><tr><td><b>pos</b></td><td><b>OD</b></td><td><b>signal</b></td><td><b>SNR</b></td><td><b>w</b></td></tr>
-        ${s.bands.map(b=>`<tr><td>${b.pos.toFixed(3)}</td><td>${b.od.toFixed(4)}</td><td>${b.area.toFixed(3)}</td><td>${b.snr}</td><td>${b.width}</td></tr>`).join("")}
-        </table></details>
+      <div class="sr-curve ${m.std.valid? "ok":"bad"}">${line}</div>
       <div class="sr-vals">${vals}</div>
       ${m.invalid? `<div class="sr-hint" style="color:#b3261e">INVALID — standard curve ma shaqaynayso, qiimena lama galin.</div>`:""}
       ${(!m.invalid && m.uncertain)? `<div class="sr-warnbox">
@@ -2758,6 +2897,7 @@ function srRender(){
             <input type="checkbox" ${s._confirmed? "checked":""} onchange="srConfirm(${i}, this.checked)">
             <span>Waan hubiyay strip-ka gacanta</span></label>
         </div>`:""}
+      ${srDebug(s,i,m)}
     </div>`;
   }).join("");
   srReport();
@@ -2876,7 +3016,8 @@ function srReport(){
   const show = srState.strips.length && srState.panel;
   document.getElementById("srReportCard").style.display = show ? "" : "none";
   if(!show) return;
-  document.getElementById("srReports").innerHTML = srState.strips.map((s,i)=>srReportPage(s,i)).join("");
+  document.getElementById("srReports").innerHTML = srState.strips
+    .map((s,i)=> (s._type==="other" || s._type==="unset") ? "" : srReportPage(s,i)).join("");
 }
 function srPrint(){ window.print(); }
 
