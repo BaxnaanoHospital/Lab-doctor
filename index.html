@@ -312,12 +312,19 @@ table.data-table tr:hover td{background:#FAFAFC;}
 .sr-kv td:first-child{color:var(--text-muted);}
 .sr-actions{display:flex; gap:10px; justify-content:flex-end; padding:12px 14px; border-bottom:1px solid var(--border); flex-wrap:wrap;}
 .sr-ant{margin-top:6px;}
+.sr-sect{margin-top:14px; font-size:11.5px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:.4px;}
 .sr-crop{width:100%; border:1px solid var(--border); border-radius:8px; display:block; background:#fff;}
 .sr-vals{margin-top:10px; border-top:1px solid var(--border); padding-top:8px;}
 .sr-vrow{display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:12.5px;}
 .sr-vrow span:first-child{flex:1;}
 .sr-rg{min-width:34px; text-align:right; color:var(--text-muted); font-weight:700;}
 .sr-q{margin-top:8px; font-size:11.5px; color:var(--text-muted);}
+.sr-curve{margin-top:6px; font-size:11.5px; border-radius:7px; padding:6px 8px;}
+.sr-curve.ok{background:#eefaf6; color:#12805f; border:1px solid #bde7da;}
+.sr-curve.bad{background:#fdf3e0; color:#8a6207; border:1px solid #f0d08a;}
+.sr-bm{margin-top:6px; font-size:11.5px;}
+.sr-bm summary{cursor:pointer; color:var(--text-muted);}
+.sr-det{display:block; color:var(--text-muted); font-size:10.8px; margin-top:2px;}
 .sr-warnbox{margin-top:8px; background:#fff7e6; border:1px solid #f0d08a; color:#7a5406; border-radius:8px; padding:8px 10px; font-size:12px; line-height:1.45;}
 .sr-page{padding:22px 26px; background:#fff; color:#111; border-bottom:14px solid #eef1f4;}
 .sr-phead{display:flex; justify-content:space-between; align-items:flex-start; gap:18px;}
@@ -758,6 +765,9 @@ table.data-table tr:hover td{background:#FAFAFC;}
           <div style="flex:1; min-width:120px;"><label class="sr-lbl">Scale k</label><input class="input" id="srK" type="number" step="0.1"></div>
           <div style="align-self:flex-end;"><button class="btn btn-outline" onclick="srLearn()">Ka baro sawirka</button></div>
         </div>
+        <div class="sr-sect">Standard lines (5) — meesha iyo qiimaha warqadda lot-ka</div>
+        <div id="srStandards" class="sr-ant"></div>
+        <div class="sr-sect">Antigens — meesha xariiqda</div>
         <div id="srAntigens" class="sr-ant"></div>
         <div class="sr-row" style="margin-top:12px;">
           <button class="btn btn-teal" onclick="srSavePanel()"><i class="bi bi-save"></i> Kaydi panel-ka</button>
@@ -2056,12 +2066,21 @@ function srFillPanelInputs(){
   document.getElementById("srC").value = p.calibrator_pos ?? 0.705;
   document.getElementById("srTol").value = p.tolerance ?? 0.04;
   document.getElementById("srK").value = p.scale_k ?? 1;
+  document.getElementById("srStandards").innerHTML = (p.standards||[]).map((d,i)=>`
+    <div class="sr-row" style="margin-top:6px;">
+      <div style="flex:1; min-width:90px;"><label class="sr-lbl">Std ${d.i||i+1} — meel</label>
+        <input class="input" type="number" step="0.005" value="${d.pos ?? ""}"
+               oninput="srState.panel.standards[${i}].pos = this.value===''? null : +this.value; srRender();"></div>
+      <div style="flex:1; min-width:110px;"><label class="sr-lbl">conc (${escapeHtml(p.unit||"")})</label>
+        <input class="input" type="number" step="0.01" value="${d.conc ?? ""}"
+               oninput="srState.panel.standards[${i}].conc = this.value===''? null : +this.value; srRender();"></div>
+    </div>`).join("");
   document.getElementById("srAntigens").innerHTML = (p.analytes||[]).map((a,i)=>`
     <div class="sr-row" style="margin-top:8px;">
       <div style="flex:2; min-width:180px;"><label class="sr-lbl">Antigen ${i+1}</label>
         <input class="input" value="${escapeHtml(a.name)}" oninput="srState.panel.analytes[${i}].name=this.value; srRender();"></div>
       <div style="flex:1; min-width:120px;"><label class="sr-lbl">Meesha (0–1)</label>
-        <input class="input" type="number" step="0.005" value="${a.pos}" oninput="srState.panel.analytes[${i}].pos=+this.value; srRender();"></div>
+        <input class="input" type="number" step="0.005" value="${a.pos ?? ""}" oninput="srState.panel.analytes[${i}].pos = this.value===''? null : +this.value; srRender();"></div>
     </div>`).join("");
 }
 async function srSavePanel(){
@@ -2069,7 +2088,9 @@ async function srSavePanel(){
   p.calibrator_pos = +srVal("srC"); p.tolerance = +srVal("srTol"); p.scale_k = +srVal("srK");
   const {error} = await sb.from("lab_strip_panels").update({
     calibrator_pos:p.calibrator_pos, tolerance:p.tolerance, scale_k:p.scale_k,
-    analytes:p.analytes, updated_at:new Date().toISOString()
+    analytes:p.analytes, standards:p.standards,
+    calibrated: !!(p.standards||[]).every(d=>d.pos!==null&&d.conc!==null) && (p.analytes||[]).every(a=>a.pos!==null),
+    updated_at:new Date().toISOString()
   }).eq("id", p.id);
   if(error){ Swal.fire({icon:"error", title:"Kaydintu ma suurtogelin", text:error.message}); return; }
   toast("success","Panel-ka waa la kaydiyay");
@@ -2153,6 +2174,46 @@ function srRangeOf(panel, v){
     if(v >= lo && v < hi) return r; }
   return rs[0] || {r:0, label:"—"};
 }
+/* ---------- standard curve (manufacturer method: 5 standard lines per cassette) ---------- */
+function srFitCurve(points){
+  // points: [{x: signal (OD area), y: conc kU/l}] -> log-log linear fit
+  const pts = points.filter(p=>p.x>0 && p.y>0);
+  if(pts.length < 2) return null;
+  const X = pts.map(p=>Math.log10(p.x)), Y = pts.map(p=>Math.log10(p.y));
+  const n = X.length, mx = X.reduce((a,b)=>a+b,0)/n, my = Y.reduce((a,b)=>a+b,0)/n;
+  let sxy=0, sxx=0, syy=0;
+  for(let i=0;i<n;i++){ sxy+=(X[i]-mx)*(Y[i]-my); sxx+=(X[i]-mx)**2; syy+=(Y[i]-my)**2; }
+  if(sxx === 0) return null;
+  const b = sxy/sxx, a = my - b*mx;
+  const r2 = syy>0 ? +( (sxy*sxy)/(sxx*syy) ).toFixed(4) : 1;
+  return { model:"loglog", a:+a.toFixed(5), b:+b.toFixed(5), r2, n,
+           conc: x => (x>0 ? +Math.pow(10, a + b*Math.log10(x)).toFixed(2) : 0) };
+}
+function srStandards(s){
+  const p = srState.panel;
+  const defs = (p && p.standards) || [];
+  const tol = +srVal("srTol");
+  const found = defs.map(d=>{
+    if(d.pos === null || d.pos === undefined) return {...d, band:null};
+    return {...d, band: srNear(s.bands, d.pos, tol)};
+  });
+  const usable = found.filter(f=>f.band && f.conc !== null && f.conc !== undefined);
+  const curve = srFitCurve(usable.map(f=>({x:f.band.area, y:f.conc})));
+  const req = (p?.curve?.min_standards) ?? 4;
+  const minR2 = (p?.curve?.min_r2) ?? 0.98;
+  let monotonic = true;
+  for(let i=1;i<usable.length;i++){
+    if(usable[i].conc > usable[i-1].conc && usable[i].band.area < usable[i-1].band.area) monotonic = false;
+  }
+  const valid = !!curve && usable.length >= req && curve.r2 >= minR2 && monotonic;
+  return { defs:found, usable, curve, valid,
+           reason: !defs.length ? "standards lama qeexin"
+                 : usable.length < req ? `${usable.length}/${req} standard la helay`
+                 : !curve ? "curve lama dhisi karo"
+                 : !monotonic ? "curve-ku ma kacayo si joogto ah"
+                 : curve.r2 < minR2 ? `R² ${curve.r2} < ${minR2}` : "" };
+}
+
 function srQuality(s){
   const issues = [];
   if(s.brightness < 110) issues.push("iftiin yar");
@@ -2161,31 +2222,32 @@ function srQuality(s){
   return issues;
 }
 function srMeasure(s){
-  const p = srState.panel, tol = +srVal("srTol"), k = +srVal("srK") || 1, cPos = +srVal("srC");
-  if(!p) return {cal:null, items:[], calibrated:false, issues:[], uncertain:true};
-  const cal = (cPos>0) ? srNear(s.bands, cPos, tol) : null;
-  const calibrated = !!p.calibrated;
+  const p = srState.panel, tol = +srVal("srTol");
+  if(!p) return {items:[], issues:[], uncertain:true, invalid:true, ready:false};
+  const std = srStandards(s);
   const items = (p.analytes||[]).map((a,idx)=>{
     const manual = (s._vals && s._vals[idx] !== undefined && s._vals[idx] !== "") ? +s._vals[idx] : null;
-    let auto = null, band = null;
-    if(calibrated && a.pos !== null && a.pos !== undefined && cal && cal.area>0){
-      band = srNear(s.bands, a.pos, tol);
-      auto = band ? +((band.area/cal.area)*k).toFixed(2) : 0;
+    const band = (a.pos === null || a.pos === undefined) ? null : srNear(s.bands, a.pos, tol);
+    const signal = band ? band.area : null;                 // background-corrected OD area
+    let auto = null;
+    if(std.valid && std.curve && signal !== null){
+      auto = std.curve.conc(signal);
+      if(p.lld && auto < p.lld) auto = +p.lld;              // lower limit of detection
     }
     const value = (manual !== null && !isNaN(manual)) ? manual : auto;
     const rng = (value === null) ? null : srRangeOf(p, value);
-    return { name:a.name, pos:a.pos ?? null, value,
-             range: rng? rng.r : null, label: rng? rng.label : null,
-             snr: band? band.snr : null, od: band? band.od : null,
+    return { name:a.name, pos:a.pos ?? null, band_pos: band? band.pos : null,
+             od: band? band.od : null, signal, snr: band? band.snr : null,
+             value, range: rng? rng.r : null, label: rng? rng.label : null,
              source: (manual !== null && !isNaN(manual)) ? "manual" : (auto !== null ? "auto" : "none") };
   });
   const issues = srQuality(s);
-  const calSnr = cal ? cal.snr : 0;
-  if(cal && calSnr < 5) issues.push("calibrator daciif (SNR "+calSnr+")");
+  if(!std.valid && std.reason) issues.push("curve: " + std.reason);
   const complete = items.every(it => it.value !== null);
   const uncertain = issues.length > 0;
-  return { cal, calSnr, items, calibrated, complete, issues, uncertain,
-           invalid: !cal, ready: !!cal && complete && (!uncertain || s._confirmed) };
+  return { std, items, calibrated: !!p.calibrated, complete, issues, uncertain,
+           invalid: !std.valid && !complete,
+           ready: complete && (!uncertain || s._confirmed) };
 }
 
 /* ---------- strip cards ---------- */
@@ -2292,7 +2354,10 @@ function srRender(){
     const vals = (p?.analytes||[]).map((a,idx)=>{
       const it = m.items[idx] || {};
       return `<div class="sr-vrow">
-        <span>${escapeHtml(a.name)}</span>
+        <span>${escapeHtml(a.name)}
+          <small class="sr-det">${it.pos===null? "meel lama qeexin"
+            : `pos ${it.pos}${it.od!==null? ` · OD ${it.od.toFixed(4)} · signal ${it.signal.toFixed(3)} · SNR ${it.snr}` : " · xariiq lama helin"}`}</small>
+        </span>
         <input class="input" style="width:88px" value="${it.source==="manual"? it.value : (it.value ?? "")}"
                placeholder="${p.unit||""}" oninput="srSetVal(${i}, ${idx}, this.value)">
         <span class="sr-rg">${it.range===null||it.range===undefined? "—" : "R"+it.range}</span>
@@ -2319,9 +2384,18 @@ function srRender(){
       ${s._patient? `<div class="sr-hint" style="color:#12805f">✓ Diiwaan: ${escapeHtml(s._patient.name||"")} · ${escapeHtml(s._patient.patient_number||"")}</div>`
                   : (s._id? `<div class="sr-hint" style="color:#9a6a06">Diiwaan lama helin — warqaddu way samaysmaysaa, bukaanka laguma xidhayo.</div>`:"")}
       ${srSpark(s)}
-      <div class="sr-q">Iftiin ${s.brightness} · noise ${s.noise} · focus ${s.focus}${m.cal? ` · calibrator SNR ${m.calSnr}`:""}</div>
+      <div class="sr-q">Iftiin ${s.brightness} · noise ${s.noise} · focus ${s.focus} · bands ${s.bands.length}</div>
+      <div class="sr-curve ${m.std.valid? "ok":"bad"}">
+        Standard curve: ${m.std.valid
+          ? `shaqaynaysa · ${m.std.usable.length}/${(p.standards||[]).length} standard · R² ${m.std.curve.r2}`
+          : `ma shaqaynayso — ${escapeHtml(m.std.reason||"")}`}
+      </div>
+      <details class="sr-bm"><summary>Xariiqyada la helay (${s.bands.length})</summary>
+        <table class="sr-kv"><tr><td><b>pos</b></td><td><b>OD</b></td><td><b>signal</b></td><td><b>SNR</b></td><td><b>w</b></td></tr>
+        ${s.bands.map(b=>`<tr><td>${b.pos.toFixed(3)}</td><td>${b.od.toFixed(4)}</td><td>${b.area.toFixed(3)}</td><td>${b.snr}</td><td>${b.width}</td></tr>`).join("")}
+        </table></details>
       <div class="sr-vals">${vals}</div>
-      ${m.invalid? `<div class="sr-hint" style="color:#b3261e">Calibrator band lama helin — INVALID, dib u sameeyso.</div>`:""}
+      ${m.invalid? `<div class="sr-hint" style="color:#b3261e">INVALID — standard curve ma shaqaynayso, qiimena lama galin.</div>`:""}
       ${(!m.invalid && m.uncertain)? `<div class="sr-warnbox">
           Tayada akhriska lama hubo: ${escapeHtml(m.issues.join(", "))}.
           <label style="display:flex; gap:8px; align-items:center; margin-top:6px; cursor:pointer;">
@@ -2358,7 +2432,7 @@ function srReportPage(s, i){
       <td>${r.max===null||r.max===undefined? "&ge; "+r.min : (r.min? r.min+" – <"+r.max : "&lt; "+r.max)}</td>
       <td>${escapeHtml(r.label)}</td></tr>`).join("");
   let flag = "";
-  if(m.invalid) flag = `<div class="sr-pinv">INVALID — calibrator band lama helin. Natiijo lama bixin karo; baaritaanka dib u sameeyso.</div>`;
+  if(m.invalid) flag = `<div class="sr-pinv">INVALID — standard curve-ka kaasitka lama xaqiijin karin. Natiijo lama bixin karo.</div>`;
   else if(!m.complete) flag = `<div class="sr-pinv">Qiimayaal maqan — warqaddan lama buuxin karo ilaa dhammaan antigen-nada la galiyo.</div>`;
   else if(m.uncertain && !s._confirmed) flag = `<div class="sr-pinv">Tayada akhriska lama hubo (${escapeHtml(m.issues.join(", "))}) — xaqiijin gacan ah ayaa loo baahan yahay.</div>`;
   return `<div class="sr-page" id="srPage${i}">
@@ -2464,12 +2538,12 @@ async function srSave(){
       const {error:rErr} = await sb.from("lab_strip_tests").insert({
         id: genId("STRIP"), patient_id: pid, patient_name: s._name || null, patient_ref: s._id || null,
         sample_id: s._sample || null, test_name: p.name, result: resultLine,
-        ratio: null, control_area: m.cal ? m.cal.area : null, test_area: null,
+        ratio: null, control_area: null, test_area: null,
         c_pos: +srVal("srC"), t_pos: null, brightness: s.brightness, source: "image",
         pdf_path: path, pdf_url: pub.publicUrl, created_by: by,
         raw: { panel:p.id, unit:p.unit, calibrated:!!p.calibrated, analytes:m.items, bands:s.bands,
                specimen:srVal("srSpec"), referred_by:srVal("srRef"), order_date:srVal("srOrderDate"),
-               calibrator_found: !!m.cal, calibrator_snr: m.calSnr || null, noise: s.noise, focus: s.focus, brightness: s.brightness, quality_issues: m.issues, confirmed_by_staff: !!s._confirmed } });
+               curve_valid: m.std.valid, curve: m.std.curve? {a:m.std.curve.a,b:m.std.curve.b,r2:m.std.curve.r2,n:m.std.curve.n} : null, standards_found: m.std.usable.length, noise: s.noise, focus: s.focus, brightness: s.brightness, quality_issues: m.issues, confirmed_by_staff: !!s._confirmed } });
       if(rErr) throw rErr;
       ok++;
     }catch(e){ fail++; console.error("strip save failed", i, e); }
