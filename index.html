@@ -349,7 +349,8 @@ table.data-table tr:hover td{background:#FAFAFC;}
 .sr-pleg th, .sr-pleg td{border:1px solid #999; padding:3px 6px;}
 .sr-pleg th{font-weight:600;}
 .sr-pcom{border:1px solid #999; margin-top:12px; min-height:120px;}
-.sr-pcom-t{padding:6px 8px; font-size:12px;}
+.sr-pcom-t{padding:6px 8px 0; font-size:12px;}
+.sr-pcom-body{padding:4px 8px 8px; font-size:12px; line-height:1.55; min-height:70px; outline:none;}
 .sr-pinv{margin-top:8px; font-size:11px; font-weight:700; color:#b3261e;}
 .sr-psign{display:flex; justify-content:space-between; margin-top:26px; font-size:11.5px; flex-wrap:wrap; gap:12px;}
 .sr-sline{border-top:1px solid #333; width:190px; margin-bottom:4px;}
@@ -2149,7 +2150,7 @@ function analyzeStrips(img, opt) {
   return out;
 }
 
-const srState = { img:null, strips:[], panels:[], panel:null, repNo:null };
+const srState = { img:null, strips:[], panels:[], panel:null, repNo:null, comments:"" };
 
 function srStatus(m){ const e=document.getElementById("srStatus"); if(e) e.textContent = m||""; }
 function srVal(id){ return (document.getElementById(id)?.value || "").trim(); }
@@ -2268,6 +2269,7 @@ function srRun(){
     srRender();
     const adv = srRetakeAdvice();
     srStatus(found.length + " strip ayaa la helay — magaca iyo ID-ga mid walba ku qor." + (adv? "  ⚠ " + adv : ""));
+    srAssist();
     srRender();
   }, 30);
 }
@@ -2654,7 +2656,9 @@ function srReportPage(s, i){
     </table>
     <table class="sr-pleg"><thead><tr><th>Range</th><th>Conc. ${escapeHtml(p.unit||"")}</th><th>Explanation</th></tr></thead>
       <tbody>${legend}</tbody></table>
-    <div class="sr-pcom"><div class="sr-pcom-t">Comments:</div></div>
+    <div class="sr-pcom"><div class="sr-pcom-t">Comments:</div>
+      <div class="sr-pcom-body" contenteditable="true" oninput="this.dataset.touched=1"
+           >${escapeHtml(srState.comments || "")}</div></div>
     ${flag}
     <div class="sr-psign"><div><div class="sr-sline"></div>Lab Technologist</div>
       <div><div class="sr-sline"></div>Dr. Harith Abdulkadir Sheikh Mohamud</div></div>
@@ -2929,6 +2933,38 @@ async function srSaveAssign(){
   p.curve = curve;
   toast("success", `${nStd} standard, ${nAg} antigen la kaydiyay`);
   srRender();
+}
+
+/* ---------- quiet assistant (background, no bot UI) ---------- */
+async function srAssist(){
+ try{
+  const p = srState.panel;
+  if(!p || !srState.strips.length) return;
+  const payload = {
+    panel: p.name, unit: p.unit, loq: (p.curve||{}).loq ?? null,
+    camera_validated: !!(p.curve||{}).camera_validated,
+    strips: srState.strips.map(s=>{
+      const m = s._m || srMeasure(s);
+      return { brightness:s.brightness, noise:s.noise, focus:s.focus, h:s.h,
+        bands:s.bands.length, curve_valid:m.std.valid, curve_r2: m.std.curve? m.std.curve.r2 : null,
+        standards_found: m.std.usable.length, issues: m.issues,
+        antigens: m.items.map(it=>({name:it.name, value:it.value, range:it.range,
+                                    label:it.label, snr:it.snr, extrapolated:it.extrapolated})) };
+    })
+  };
+  try{
+    const {data, error} = await sb.functions.invoke("lab-ai", {body: payload});
+    if(error || !data || data.error) return;              // stay silent on failure
+    if(data.qc){
+      const el = document.getElementById("srStatus");
+      if(el) el.textContent = (el.textContent || "") + "  " + data.qc;
+    }
+    if(data.comments){
+      srState.comments = data.comments;
+      document.querySelectorAll(".sr-pcom-body").forEach(n=>{ if(!n.dataset.touched) n.textContent = data.comments; });
+    }
+  }catch(e){ /* silent */ }
+ }catch(e){ console.warn("assist skipped", e); }
 }
 </script>
 </body>
