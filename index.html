@@ -311,34 +311,39 @@ table.data-table tr:hover td{background:#FAFAFC;}
 .sr-kv td{padding:4px 2px; border-bottom:1px solid var(--border);}
 .sr-kv td:first-child{color:var(--text-muted);}
 .sr-actions{display:flex; gap:10px; justify-content:flex-end; padding:12px 14px; border-bottom:1px solid var(--border); flex-wrap:wrap;}
-.sr-report{padding:26px 28px; background:#fff; color:#1a1a1a;}
-.sr-head{display:flex; align-items:center; gap:16px; border-bottom:2.5px solid #0f766e; padding-bottom:12px;}
-.sr-head-txt{flex:1;}
-.sr-head-right{text-align:right;}
-.sr-doc{font-size:12px; font-weight:800; letter-spacing:1.6px; color:#0f766e;}
-.sr-repno{font-size:11.5px; color:#555; margin-top:3px;}
-.sr-title{text-align:center; font-size:13px; font-weight:800; letter-spacing:1.2px; margin:14px 0 2px; padding:6px; background:#f1f5f4; border:1px solid #d7dedd;}
-.sr-meth{margin-top:10px; font-size:12px; color:#333;}
-.sr-foot{margin-top:18px; padding-top:8px; border-top:1px solid #d7dedd; font-size:10.5px; color:#666; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;}
-.sr-sline{border-top:1px solid #333; width:200px; margin-bottom:4px;}
-.sr-head img{width:74px; height:74px; object-fit:contain;}
-.sr-head h1{margin:0; font-size:19px; letter-spacing:.4px; color:#0f766e;}
-.sr-tag{font-size:12px; color:#555; font-style:italic;}
-.sr-sub{font-size:13px; margin-top:4px; font-weight:600;}
-.sr-meta{display:grid; grid-template-columns:1fr 1fr; gap:0; margin:12px 0 14px; font-size:12.5px; border:1px solid #d7dedd;}
-.sr-meta div{padding:5px 10px; border-bottom:1px solid #eceeed;}
-.sr-meta div:nth-child(odd){border-right:1px solid #eceeed;}
-.sr-meta b{color:#555; font-weight:600;}
-.sr-tbl{width:100%; border-collapse:collapse; font-size:13px;}
-.sr-tbl th{background:#f1f5f4; text-align:left; padding:8px 9px; border:1px solid #d7dedd; font-size:11.5px; text-transform:uppercase;}
-.sr-tbl td{padding:8px 9px; border:1px solid #e2e8e7;}
-.sr-note{margin-top:14px; font-size:11.5px; color:#555; line-height:1.6;}
-.sr-sign{display:flex; justify-content:space-between; margin-top:34px; font-size:12.5px; flex-wrap:wrap; gap:14px;}
+.sr-ant{margin-top:6px;}
+.sr-page{padding:22px 26px; background:#fff; color:#111; border-bottom:14px solid #eef1f4;}
+.sr-phead{display:flex; justify-content:space-between; align-items:flex-start; gap:18px;}
+.sr-paddr{font-size:11.5px; line-height:1.55; letter-spacing:.2px;}
+.sr-paddr div:first-child{font-weight:700;}
+.sr-pbrand{display:flex; align-items:center; gap:10px; text-align:right;}
+.sr-plogo{width:52px; height:52px; object-fit:contain;}
+.sr-pdoc{font-size:12.5px; font-weight:800; letter-spacing:1.4px; color:#0f766e;}
+.sr-psub{font-size:10.5px; color:#555;}
+.sr-pfields{display:grid; grid-template-columns:1fr 1fr; gap:3px 22px; margin:18px 0 12px; font-size:11.8px;}
+.sr-pfields b{display:inline-block; min-width:92px; color:#333; font-weight:600;}
+.sr-ptbl, .sr-pleg{width:100%; border-collapse:collapse; font-size:11.3px;}
+.sr-ptbl th, .sr-ptbl td{border:1px solid #999; padding:4px 6px; vertical-align:middle;}
+.sr-ptbl th{background:#fff; font-weight:600; font-size:10.5px;}
+.sr-ptbl td.c, .sr-ptbl th.c{text-align:center;}
+.sr-ptbl td.bar{padding:3px 4px; width:40%;}
+.sr-ptbl .tk{display:inline-block; min-width:34px; font-weight:400; color:#666;}
+.sr-pleg{margin-top:9px; font-size:10.3px;}
+.sr-pleg th, .sr-pleg td{border:1px solid #999; padding:3px 6px;}
+.sr-pleg th{font-weight:600;}
+.sr-pcom{border:1px solid #999; margin-top:12px; min-height:120px;}
+.sr-pcom-t{padding:6px 8px; font-size:12px;}
+.sr-pinv{margin-top:8px; font-size:11px; font-weight:700; color:#b3261e;}
+.sr-psign{display:flex; justify-content:space-between; margin-top:26px; font-size:11.5px; flex-wrap:wrap; gap:12px;}
+.sr-sline{border-top:1px solid #333; width:190px; margin-bottom:4px;}
 @media print{
   body *{visibility:hidden !important;}
-  #stripReport, #stripReport *{visibility:visible !important;}
-  #stripReport{position:absolute; left:0; top:0; width:100%; padding:14mm;}
+  #srReports, #srReports *{visibility:visible !important;}
+  #srReports{position:absolute; left:0; top:0; width:100%;}
+  .sr-page{border-bottom:none !important; padding:10mm 12mm; page-break-after:always;}
+  .sr-page:last-child{page-break-after:auto;}
   .sr-actions{display:none !important;}
+}
 }
 </style>
 </head>
@@ -694,59 +699,32 @@ table.data-table tr:hover td{background:#FAFAFC;}
       <div class="view-header">
         <div>
           <h2>Strip Reader</h2>
-          <p>Akhri strip-yada sawir/scan — warbixin Baxnaano ah oo bukaanka galaysa.</p>
-        </div>
-      </div>
-
-
-      <div class="card" style="padding:16px; margin-bottom:14px;">
-        <div class="tabs" id="srModeTabs">
-          <button class="tab-btn active" data-mode="search" onclick="srMode('search')">Bukaan diiwaangashan</button>
-          <button class="tab-btn" data-mode="manual" onclick="srMode('manual')">Gacan ku gali</button>
-        </div>
-
-        <div id="srModeSearch">
-          <div class="sr-row">
-            <div style="flex:1; min-width:220px;">
-              <label class="sr-lbl">Patient ID ama Patient Number</label>
-              <input class="input" id="srPatient" placeholder="Tusaale: P_123 ama 1045">
-            </div>
-            <div style="align-self:flex-end;">
-              <button class="btn btn-teal" onclick="srFindPatient()"><i class="bi bi-search"></i> Raadi</button>
-            </div>
-          </div>
-          <div id="srPatientBox" class="sr-pt"></div>
-        </div>
-
-        <div id="srModeManual" style="display:none;">
-          <div class="sr-row">
-            <div style="flex:2; min-width:220px;">
-              <label class="sr-lbl">Magaca bukaanka</label>
-              <input class="input" id="srName" placeholder="Magaca oo buuxa" oninput="srReport()">
-            </div>
-            <div style="flex:1; min-width:150px;">
-              <label class="sr-lbl">ID / Patient No</label>
-              <input class="input" id="srRef2" placeholder="tusaale 1045" oninput="srReport()">
-            </div>
-            <div style="flex:1; min-width:110px;">
-              <label class="sr-lbl">Da'</label>
-              <input class="input" id="srAge" placeholder="34" oninput="srReport()">
-            </div>
-            <div style="flex:1; min-width:130px;">
-              <label class="sr-lbl">Jinsi</label>
-              <select class="input" id="srSex" onchange="srReport()">
-                <option value="">—</option><option>Male</option><option>Female</option>
-              </select>
-            </div>
-          </div>
-          <div class="sr-hint">Gacan ku gelintu ma xidhiidhiyo diiwaanka bukaanka — warbixinta iyo xogta waa la kaydinayaa, laakiin bukaan gaar ah lagama furi karo. Haddii bukaanku diiwaan leeyahay, "Bukaan diiwaangashan" isticmaal.</div>
+          <p>Sawir strip-yada — qof walba warqaddiisa gooni ah.</p>
         </div>
       </div>
 
       <div class="card" style="padding:16px; margin-bottom:14px;">
         <div class="sr-row">
+          <div style="flex:1.4; min-width:210px;">
+            <label class="sr-lbl">Baaritaanka (panel)</label>
+            <select class="input" id="srPanel" onchange="srPickPanel()"></select>
+          </div>
+          <div style="flex:1; min-width:150px;">
+            <label class="sr-lbl">Specimen</label>
+            <input class="input" id="srSpec" value="Serum" oninput="srReport()">
+          </div>
+          <div style="flex:1; min-width:140px;">
+            <label class="sr-lbl">Date of Order</label>
+            <input class="input" id="srOrderDate" type="date" oninput="srReport()">
+          </div>
+          <div style="flex:1; min-width:150px;">
+            <label class="sr-lbl">Referred by</label>
+            <input class="input" id="srRef" placeholder="Dr. …" oninput="srReport()">
+          </div>
+        </div>
+        <div class="sr-row" style="margin-top:12px;">
           <div style="flex:1; min-width:200px;">
-            <label class="sr-lbl">2 — Sawir kamarad (mobile)</label>
+            <label class="sr-lbl">Sawir kamarad (mobile)</label>
             <input class="input" type="file" id="srCam" accept="image/*" capture="environment">
           </div>
           <div style="flex:1; min-width:200px;">
@@ -757,36 +735,22 @@ table.data-table tr:hover td{background:#FAFAFC;}
             <button class="btn btn-teal" id="srGo" disabled onclick="srRun()"><i class="bi bi-upc-scan"></i> Akhri</button>
           </div>
         </div>
-        <div class="sr-row" style="margin-top:12px;">
-          <div style="flex:1; min-width:180px;">
-            <label class="sr-lbl">Magaca baaritaanka</label>
-            <input class="input" id="srTest" value="Rapid Strip Test" oninput="srReport()">
-          </div>
-          <div style="flex:1; min-width:150px;">
-            <label class="sr-lbl">Specimen</label>
-            <input class="input" id="srSpec" value="Serum" oninput="srReport()">
-          </div>
-          <div style="flex:1; min-width:150px;">
-            <label class="sr-lbl">Lab No.</label>
-            <input class="input" id="srLabNo" placeholder="tusaale 43AL" oninput="srReport()">
-          </div>
-          <div style="flex:1; min-width:170px;">
-            <label class="sr-lbl">Referred by</label>
-            <input class="input" id="srRef" placeholder="Dr. …" oninput="srReport()">
-          </div>
-        </div>
-        <div class="sr-hint">Ugu fiican: iftiin siman, kor ka sawir si toosan, hadh yaanu ku dhicin, strip-yada isbarbar yaal.</div>
+        <div class="sr-hint">Strip kasta waa qof. Marka la akhriyo, mid walba magaciisa iyo ID-giisa ku qor — warqad gooni ah ayuu helayaa.</div>
         <div id="srStatus" class="sr-hint"></div>
       </div>
 
       <details class="card" id="srCal" style="padding:12px 16px; margin-bottom:14px;">
-        <summary style="cursor:pointer; font-weight:700;">Calibration (C / T)</summary>
+        <summary style="cursor:pointer; font-weight:700;">Calibration &amp; antigen positions</summary>
         <div class="sr-row" style="margin-top:12px;">
-          <div style="flex:1; min-width:120px;"><label class="sr-lbl">Control (C)</label><input class="input" id="srC" type="number" step="0.005" value="0.705"></div>
-          <div style="flex:1; min-width:120px;"><label class="sr-lbl">Test (T)</label><input class="input" id="srT" type="number" step="0.005" value="0.400"></div>
-          <div style="flex:1; min-width:110px;"><label class="sr-lbl">Dulqaad ±</label><input class="input" id="srTol" type="number" step="0.005" value="0.040"></div>
-          <div style="flex:1; min-width:120px;"><label class="sr-lbl">Xad T/C</label><input class="input" id="srThr" type="number" step="0.05" value="0.25"></div>
+          <div style="flex:1; min-width:140px;"><label class="sr-lbl">Calibrator (C)</label><input class="input" id="srC" type="number" step="0.005"></div>
+          <div style="flex:1; min-width:120px;"><label class="sr-lbl">Dulqaad ±</label><input class="input" id="srTol" type="number" step="0.005"></div>
+          <div style="flex:1; min-width:120px;"><label class="sr-lbl">Scale k</label><input class="input" id="srK" type="number" step="0.1"></div>
           <div style="align-self:flex-end;"><button class="btn btn-outline" onclick="srLearn()">Ka baro sawirka</button></div>
+        </div>
+        <div id="srAntigens" class="sr-ant"></div>
+        <div class="sr-row" style="margin-top:12px;">
+          <button class="btn btn-teal" onclick="srSavePanel()"><i class="bi bi-save"></i> Kaydi panel-ka</button>
+          <span class="sr-hint" style="margin:0; align-self:center;">Hal mar ayaa la galiyaa — dhammaan shaqaalaha ayay u shaqaysaa.</span>
         </div>
       </details>
 
@@ -798,33 +762,10 @@ table.data-table tr:hover td{background:#FAFAFC;}
 
       <div id="srReportCard" class="card" style="padding:0; margin-bottom:14px; display:none;">
         <div class="sr-actions">
-          <button class="btn btn-outline" onclick="srPrint()"><i class="bi bi-printer"></i> Daabac / PDF</button>
-          <button class="btn btn-teal" id="srSave" onclick="srSave()"><i class="bi bi-cloud-arrow-up"></i> Kaydi bukaanka</button>
+          <button class="btn btn-outline" onclick="srPrint()"><i class="bi bi-printer"></i> Daabac dhammaan</button>
+          <button class="btn btn-teal" id="srSave" onclick="srSave()"><i class="bi bi-cloud-arrow-up"></i> Kaydi dhammaan</button>
         </div>
-        <div id="stripReport" class="sr-report">
-          <div class="sr-head">
-            <img id="srLogo" alt="">
-            <div class="sr-head-txt">
-              <h1>BAXNAANO HOSPITAL</h1>
-              <div class="sr-tag">Treatment and beyond</div>
-            </div>
-            <div class="sr-head-right">
-              <div class="sr-doc">LABORATORY REPORT</div>
-              <div id="srRepNo" class="sr-repno"></div>
-            </div>
-          </div>
-          <div class="sr-title">RAPID IMMUNOCHROMATOGRAPHIC TEST</div>
-          <div class="sr-meta" id="srMeta"></div>
-          <table class="sr-tbl">
-            <thead><tr><th style="width:38px">#</th><th>Sample ID</th><th>Test</th><th>Result</th><th>Control</th><th>T/C index</th></tr></thead>
-            <tbody id="srTblBody"></tbody>
-          </table>
-          <div class="sr-meth" id="srMethod"></div>
-          <div class="sr-sign">
-            <div><div class="sr-sline"></div>Lab Technologist</div>
-            <div><div class="sr-sline"></div>Dr. Harith Abdulkadir Sheikh Mohamud</div>
-          </div>
-          <div class="sr-foot" id="srFoot"></div>
+        <div id="srReports"></div>
       </div>
     </section>
 
@@ -2029,47 +1970,63 @@ function analyzeStrips(img, opt) {
   return out;
 }
 
+const srState = { img:null, strips:[], panels:[], panel:null, repNo:null };
 
-const srState = { img:null, strips:[], patient:null, mode:"search", repNo:null };
+function srStatus(m){ const e=document.getElementById("srStatus"); if(e) e.textContent = m||""; }
+function srVal(id){ return (document.getElementById(id)?.value || "").trim(); }
 
-function srCfg(){
-  return { c:+document.getElementById("srC").value, t:+document.getElementById("srT").value,
-           tol:+document.getElementById("srTol").value, thr:+document.getElementById("srThr").value };
+/* ---------- panels ---------- */
+async function srLoadPanels(){
+  const {data, error} = await sb.from("lab_strip_panels").select("*").eq("active", true).order("name");
+  if(error || !data || !data.length){ srStatus("Panel lama soo dejin karin."); return; }
+  srState.panels = data;
+  const sel = document.getElementById("srPanel");
+  sel.innerHTML = data.map(p=>`<option value="${p.id}">${escapeHtml(p.name)}</option>`).join("");
+  srState.panel = data[0];
+  srFillPanelInputs();
 }
-function srSaveCfg(){ try{ localStorage.setItem("sr_cfg", JSON.stringify(srCfg())); }catch(e){} }
+function srPickPanel(){
+  srState.panel = srState.panels.find(p=>p.id===document.getElementById("srPanel").value) || srState.panel;
+  srFillPanelInputs();
+  if(srState.strips.length) srRender();
+}
+function srFillPanelInputs(){
+  const p = srState.panel; if(!p) return;
+  document.getElementById("srC").value = p.calibrator_pos ?? 0.705;
+  document.getElementById("srTol").value = p.tolerance ?? 0.04;
+  document.getElementById("srK").value = p.scale_k ?? 1;
+  document.getElementById("srAntigens").innerHTML = (p.analytes||[]).map((a,i)=>`
+    <div class="sr-row" style="margin-top:8px;">
+      <div style="flex:2; min-width:180px;"><label class="sr-lbl">Antigen ${i+1}</label>
+        <input class="input" value="${escapeHtml(a.name)}" oninput="srState.panel.analytes[${i}].name=this.value; srRender();"></div>
+      <div style="flex:1; min-width:120px;"><label class="sr-lbl">Meesha (0–1)</label>
+        <input class="input" type="number" step="0.005" value="${a.pos}" oninput="srState.panel.analytes[${i}].pos=+this.value; srRender();"></div>
+    </div>`).join("");
+}
+async function srSavePanel(){
+  const p = srState.panel; if(!p) return;
+  p.calibrator_pos = +srVal("srC"); p.tolerance = +srVal("srTol"); p.scale_k = +srVal("srK");
+  const {error} = await sb.from("lab_strip_panels").update({
+    calibrator_pos:p.calibrator_pos, tolerance:p.tolerance, scale_k:p.scale_k,
+    analytes:p.analytes, updated_at:new Date().toISOString()
+  }).eq("id", p.id);
+  if(error){ Swal.fire({icon:"error", title:"Kaydintu ma suurtogelin", text:error.message}); return; }
+  toast("success","Panel-ka waa la kaydiyay");
+}
+
 function initStripReader(){
-  try{
-    const c = JSON.parse(localStorage.getItem("sr_cfg")||"null");
-    if(c){ document.getElementById("srC").value=c.c; document.getElementById("srT").value=c.t;
-           document.getElementById("srTol").value=c.tol; document.getElementById("srThr").value=c.thr; }
-  }catch(e){}
-  const logo = document.querySelector(".login-logo img");
-  const dest = document.getElementById("srLogo");
+  if(!srState.panels.length) srLoadPanels();
+  const logo = document.querySelector(".login-logo img"), dest = document.getElementById("srLogo0");
   if(logo && dest && !dest.src) dest.src = logo.src;
-  ["srC","srT","srTol","srThr"].forEach(id=>{
+  const od = document.getElementById("srOrderDate");
+  if(od && !od.value) od.value = new Date().toISOString().slice(0,10);
+  ["srC","srTol","srK"].forEach(id=>{
     const el=document.getElementById(id);
-    if(el && !el.dataset.bound){ el.dataset.bound="1"; el.addEventListener("input", ()=>{ srSaveCfg(); if(srState.strips.length) srRender(); }); }
+    if(el && !el.dataset.bound){ el.dataset.bound="1"; el.addEventListener("input", ()=>{ if(srState.strips.length) srRender(); }); }
   });
 }
-function srMode(m){
-  srState.mode = m;
-  document.getElementById("srModeSearch").style.display = (m==="search") ? "" : "none";
-  document.getElementById("srModeManual").style.display = (m==="manual") ? "" : "none";
-  document.querySelectorAll("#srModeTabs .tab-btn").forEach(b=>b.classList.toggle("active", b.dataset.mode===m));
-  srReport();
-}
-function srSubject(){
-  const v = id => (document.getElementById(id)?.value || "").trim();
-  if(srState.mode === "manual"){
-    return { linked:false, name:v("srName"), number:v("srRef2"),
-             age:v("srAge"), sex:v("srSex"), id:null };
-  }
-  const p = srState.patient;
-  return { linked:!!p, name:p?.name || "", number:p?.patient_number || "",
-           age:(p?.age ?? ""), sex:p?.sex || "", id:p?.id || null };
-}
-function srStatus(m){ document.getElementById("srStatus").textContent = m||""; }
 
+/* ---------- image ---------- */
 ["srCam","srFile"].forEach(id=>{
   document.getElementById(id).addEventListener("change", e=>{
     const f = e.target.files && e.target.files[0]; if(!f) return;
@@ -2081,20 +2038,6 @@ function srStatus(m){ document.getElementById("srStatus").textContent = m||""; }
   });
 });
 
-async function srFindPatient(){
-  const q = document.getElementById("srPatient").value.trim();
-  const box = document.getElementById("srPatientBox");
-  if(!q){ Swal.fire({icon:"warning", title:"Gali Patient ID ama Patient Number"}); return; }
-  let {data:patient} = await sb.from("patients").select("*").eq("id", q).maybeSingle();
-  if(!patient){ const r = await sb.from("patients").select("*").eq("patient_number", q).maybeSingle(); patient = r.data; }
-  if(!patient){ srState.patient=null; box.innerHTML = `<div class="no">Bukaan lama helin "${escapeHtml(q)}".</div>`; return; }
-  srState.patient = patient;
-  box.innerHTML = `<div class="ok"><b>${escapeHtml(patient.name||"—")}</b> &nbsp;|&nbsp; No: ${escapeHtml(patient.patient_number||"—")}
-     &nbsp;|&nbsp; ${escapeHtml(String(patient.age??"—"))} / ${escapeHtml(patient.sex||"—")} &nbsp;|&nbsp; ID: ${escapeHtml(patient.id)}</div>`;
-  if(srState.strips.length) srRender();
-}
-document.getElementById("srPatient").addEventListener("keydown", e=>{ if(e.key==="Enter") srFindPatient(); });
-
 function srRun(){
   if(!srState.img) return;
   srStatus("Waa la akhrinayaa…");
@@ -2104,24 +2047,27 @@ function srRun(){
     cv.width = Math.round(img.width*scale); cv.height = Math.round(img.height*scale);
     const ctx = cv.getContext("2d", {willReadFrequently:true});
     ctx.drawImage(img, 0, 0, cv.width, cv.height);
-    const data = ctx.getImageData(0,0,cv.width,cv.height);
-    srState.strips = analyzeStrips({data:data.data, width:cv.width, height:cv.height}, {chan:4});
-    document.getElementById("srCanvasCard").style.display = srState.strips.length ? "" : "none";
-    if(!srState.strips.length){
+    const d = ctx.getImageData(0,0,cv.width,cv.height);
+    const found = analyzeStrips({data:d.data, width:cv.width, height:cv.height}, {chan:4});
+    found.forEach(f=>{ const old = srState.strips.find(o=>Math.abs(o.x-f.x)<12); if(old){ f._name=old._name; f._id=old._id; f._sample=old._sample; f._patient=old._patient; } });
+    srState.strips = found;
+    document.getElementById("srCanvasCard").style.display = found.length ? "" : "none";
+    if(!found.length){
       srStatus("Strip lama helin — iftiinka kordhi ama scan isticmaal.");
       document.getElementById("srStrips").innerHTML = "";
       document.getElementById("srReportCard").style.display = "none";
       return;
     }
+    const p = srState.panel, tol = +srVal("srTol");
     ctx.lineWidth = 2; ctx.font = "bold 15px system-ui";
-    srState.strips.forEach((s,i)=>{
+    found.forEach((s,i)=>{
       ctx.strokeStyle = "#0f766e"; ctx.strokeRect(s.x-2, s.y-2, s.w+4, s.h+4);
       ctx.fillStyle = "#0f766e"; ctx.fillText(String(i+1), s.x+s.w/2-5, Math.max(14, s.y-8));
       s.bands.forEach(b=>{ const yy = s.y + b.pos*s.h;
-        ctx.strokeStyle = b.area>40 ? "#c62828" : "#e0a106";
+        ctx.strokeStyle = (p && Math.abs(b.pos-(p.calibrator_pos||0))<=tol) ? "#0f766e" : "#c62828";
         ctx.beginPath(); ctx.moveTo(s.x-8, yy); ctx.lineTo(s.x+s.w+8, yy); ctx.stroke(); });
     });
-    srStatus(srState.strips.length + " strip ayaa la helay.");
+    srStatus(found.length + " strip ayaa la helay — magaca iyo ID-ga mid walba ku qor.");
     srRender();
   }, 30);
 }
@@ -2131,96 +2077,143 @@ function srLearn(){
   const all = []; srState.strips.forEach(s=>s.bands.forEach(b=>all.push(b.pos)));
   if(!all.length) return;
   let best=null, bn=0;
-  all.forEach(p=>{ const n = all.filter(q=>Math.abs(q-p)<0.03).length; if(n>bn){ bn=n; best=p; } });
-  const cl = all.filter(q=>Math.abs(q-best)<0.03);
+  all.forEach(q=>{ const n = all.filter(x=>Math.abs(x-q)<0.03).length; if(n>bn){ bn=n; best=q; } });
+  const cl = all.filter(x=>Math.abs(x-best)<0.03);
   document.getElementById("srC").value = (cl.reduce((a,b)=>a+b,0)/cl.length).toFixed(3);
-  srSaveCfg(); srStatus(`Control waxa loo dhigay ${document.getElementById("srC").value} (${bn}/${srState.strips.length} strip).`);
+  srStatus(`Calibrator waxa loo dhigay ${srVal("srC")} (${bn}/${srState.strips.length} strip).`);
   srRender();
 }
 
+/* ---------- measurement ---------- */
 function srNear(bands, pos, tol){ let best=null; bands.forEach(b=>{ if(Math.abs(b.pos-pos)<=tol && (!best||b.area>best.area)) best=b; }); return best; }
-
-function srClassify(s){
-  const cfg = srCfg();
-  const c = srNear(s.bands, cfg.c, cfg.tol), t = srNear(s.bands, cfg.t, cfg.tol);
-  if(!c) return {c:null, t, ratio:null, label:"INVALID", cls:"sr-inv", note:"Control lama helin — dib u sameeyso."};
-  if(!t) return {c, t:null, ratio:0, label:"NEGATIVE", cls:"sr-neg", note:""};
-  const ratio = t.area/c.area;
-  if(ratio < cfg.thr) return {c, t, ratio, label:"NEGATIVE", cls:"sr-neg", note:""};
-  if(ratio < cfg.thr*2) return {c, t, ratio, label:"WEAK +", cls:"sr-weak", note:"Daciif — dhakhtarku ha eego."};
-  return {c, t, ratio, label:"POSITIVE", cls:"sr-pos", note:""};
+function srRangeOf(panel, v){
+  const rs = panel.ranges||[];
+  for(const r of rs){ const lo = r.min ?? 0, hi = (r.max===null||r.max===undefined) ? Infinity : r.max;
+    if(v >= lo && v < hi) return r; }
+  return rs[0] || {r:0, label:"—"};
+}
+function srMeasure(s){
+  const p = srState.panel, tol = +srVal("srTol"), k = +srVal("srK") || 1, cPos = +srVal("srC");
+  if(!p) return {cal:null, items:[]};
+  const cal = srNear(s.bands, cPos, tol);
+  const items = (p.analytes||[]).map(a=>{
+    const b = srNear(s.bands, a.pos, tol);
+    const value = (b && cal && cal.area>0) ? +( (b.area/cal.area) * k ).toFixed(2) : 0;
+    const rng = srRangeOf(p, value);
+    return { name:a.name, pos:a.pos, area: b? b.area : 0, value, range: rng.r, label: rng.label };
+  });
+  return { cal, items };
 }
 
+/* ---------- strip cards ---------- */
+async function srLookup(i){
+  const id = (srState.strips[i]._id||"").trim(); if(!id) return;
+  let {data:pt} = await sb.from("patients").select("*").eq("patient_number", id).maybeSingle();
+  if(!pt){ const r = await sb.from("patients").select("*").eq("id", id).maybeSingle(); pt = r.data; }
+  if(pt){ srState.strips[i]._patient = pt; srState.strips[i]._name = pt.name || srState.strips[i]._name; }
+  else { srState.strips[i]._patient = null; }
+  srRender();
+}
 function srSpark(s){
-  const p=s.profile, n=p.length, mn=Math.min(...p), mx=Math.max(...p), W=240, H=48;
+  const prof=s.profile, n=prof.length, mn=Math.min(...prof), mx=Math.max(...prof), W=240, H=44;
   const y=v=>H-((v-mn)/((mx-mn)||1))*H;
-  let d=""; for(let i=0;i<n;i++) d += (i?"L":"M") + (i/n*W).toFixed(1) + "," + y(p[i]).toFixed(1);
-  const cfg=srCfg();
+  let d=""; for(let i=0;i<n;i++) d += (i?"L":"M") + (i/n*W).toFixed(1) + "," + y(prof[i]).toFixed(1);
+  const p=srState.panel, cP=+srVal("srC");
+  const marks = (p?.analytes||[]).map(a=>`<line x1="${(a.pos*W).toFixed(1)}" y1="0" x2="${(a.pos*W).toFixed(1)}" y2="${H}" stroke="#3b82f6" stroke-dasharray="2 3"/>`).join("");
   return `<svg class="sr-mini" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-    <line x1="${(cfg.c*W).toFixed(1)}" y1="0" x2="${(cfg.c*W).toFixed(1)}" y2="${H}" stroke="#0f766e" stroke-dasharray="3 3"/>
-    <line x1="${(cfg.t*W).toFixed(1)}" y1="0" x2="${(cfg.t*W).toFixed(1)}" y2="${H}" stroke="#3b82f6" stroke-dasharray="3 3"/>
-    <path d="${d}" fill="none" stroke="#333" stroke-width="1.2"/></svg>`;
+    <line x1="${(cP*W).toFixed(1)}" y1="0" x2="${(cP*W).toFixed(1)}" y2="${H}" stroke="#0f766e" stroke-dasharray="3 3"/>
+    ${marks}<path d="${d}" fill="none" stroke="#333" stroke-width="1.2"/></svg>`;
 }
-
 function srRender(){
-  const html = srState.strips.map((s,i)=>{
-    const v = srClassify(s); s._v = v;
+  document.getElementById("srStrips").innerHTML = srState.strips.map((s,i)=>{
+    const m = srMeasure(s); s._m = m;
+    const rows = m.items.map(it=>`<tr><td>${escapeHtml(it.name)}</td><td>${it.value.toFixed(2)}</td><td>${it.range}</td></tr>`).join("");
     return `<div class="sr-card">
-      <h4>Strip ${i+1} <span class="sr-pill ${v.cls}">${v.label}</span></h4>
-      <label class="sr-lbl">Sample ID</label>
-      <input class="input" value="${escapeHtml(s._id||"")}" placeholder="tusaale S/1382"
-             oninput="srState.strips[${i}]._id=this.value; srReport();">
+      <h4>Strip ${i+1} ${m.cal? '<span class="sr-pill sr-neg">Calibrator OK</span>' : '<span class="sr-pill sr-inv">Calibrator maqan</span>'}</h4>
+      <label class="sr-lbl">Magaca bukaanka</label>
+      <input class="input" value="${escapeHtml(s._name||"")}" placeholder="Magaca oo buuxa"
+             oninput="srState.strips[${i}]._name=this.value; srReport();">
+      <label class="sr-lbl" style="margin-top:8px;">ID / Patient No</label>
+      <input class="input" value="${escapeHtml(s._id||"")}" placeholder="tusaale 51439"
+             oninput="srState.strips[${i}]._id=this.value" onchange="srLookup(${i})">
+      <label class="sr-lbl" style="margin-top:8px;">Sample No (strip-ka)</label>
+      <input class="input" value="${escapeHtml(s._sample||"")}" placeholder="S/1382"
+             oninput="srState.strips[${i}]._sample=this.value; srReport();">
+      ${s._patient? `<div class="sr-hint" style="color:#12805f">Diiwaan: ${escapeHtml(s._patient.name||"")} · ${escapeHtml(s._patient.patient_number||"")}</div>`:""}
       ${srSpark(s)}
-      <table class="sr-kv">
-        <tr><td>Control</td><td>${v.c? v.c.area.toFixed(0) : "maqan"}</td></tr>
-        <tr><td>Test</td><td>${v.t? v.t.area.toFixed(0) : "—"}</td></tr>
-        <tr><td>T/C</td><td>${v.ratio===null? "—" : v.ratio.toFixed(2)}</td></tr>
-        <tr><td>Iftiin</td><td>${s.brightness}${s.brightness<110? " ⚠" : ""}</td></tr>
-      </table>
-      ${v.note? `<div class="sr-hint" style="color:#9a6a06">${v.note}</div>`:""}
+      <table class="sr-kv"><tr><td><b>Antigen</b></td><td><b>Value</b></td><td><b>R</b></td></tr>${rows}</table>
     </div>`;
   }).join("");
-  document.getElementById("srStrips").innerHTML = html;
   srReport();
 }
 
-function srReport(){
-  const sub = srSubject(), cfg = srCfg();
-  const val = id => (document.getElementById(id)?.value || "").trim();
-  document.getElementById("srReportCard").style.display = srState.strips.length ? "" : "none";
+/* ---------- per-patient reports ---------- */
+function srBar(panel, v){
+  const W=250, H=13;
+  const ticks = (panel.ranges||[]).map(r=>r.max).filter(x=>x!==null&&x!==undefined);
+  const top = Math.max(100, ...ticks);
+  const sc = x => Math.max(0, Math.min(1, Math.log10(1+Math.max(0,x))/Math.log10(1+top)));
+  const marks = ticks.map(t=>`<line x1="${(sc(t)*W).toFixed(1)}" y1="0" x2="${(sc(t)*W).toFixed(1)}" y2="${H}" stroke="#bbb"/>`).join("");
+  return `<svg width="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block">
+    <rect x="0" y="0" width="${W}" height="${H}" fill="#fff" stroke="#ccc"/>
+    ${marks}<rect x="0" y="2" width="${(sc(v)*W).toFixed(1)}" height="${H-4}" fill="#c9b6c6" stroke="#8a6f85"/></svg>`;
+}
+function srReportPage(s, i){
+  const p = srState.panel, m = s._m || srMeasure(s);
+  const hdr = (p.header_lines||[]).map(l=>`<div>${escapeHtml(l)}</div>`).join("");
+  const ticks = (p.ranges||[]).map(r=>r.max).filter(x=>x!==null&&x!==undefined);
   const now = new Date();
-  srState.repNo = srState.repNo || ("SR-" + now.getFullYear() + String(now.getMonth()+1).padStart(2,"0")
-                   + String(now.getDate()).padStart(2,"0") + "-" + String(Date.now()).slice(-4));
-  document.getElementById("srRepNo").textContent = "Report No: " + srState.repNo;
-  const row = (k,v) => `<div><b>${k}:</b> ${v}</div>`;
-  document.getElementById("srMeta").innerHTML =
-      row("Patient", escapeHtml(sub.name || "—"))
-    + row("Patient No", escapeHtml(sub.number || "—"))
-    + row("Age / Sex", escapeHtml(String(sub.age || "—")) + " / " + escapeHtml(sub.sex || "—"))
-    + row("Patient ID", escapeHtml(sub.id || (sub.number ? "(gacan)" : "—")))
-    + row("Specimen", escapeHtml(val("srSpec") || "—"))
-    + row("Lab No", escapeHtml(val("srLabNo") || "—"))
-    + row("Referred by", escapeHtml(val("srRef") || "—"))
-    + row("Reported", now.toLocaleString("en-GB"));
-  const testName = escapeHtml(val("srTest") || "Rapid Strip Test");
-  document.getElementById("srTblBody").innerHTML = srState.strips.map((s,i)=>{
-    const v = s._v || srClassify(s);
-    return `<tr><td>${i+1}</td><td>${escapeHtml(s._id||"—")}</td><td>${testName}</td>
-      <td><b>${v.label}</b></td><td>${v.c? "Valid":"Missing"}</td>
-      <td>${v.ratio===null? "—" : v.ratio.toFixed(2)}</td></tr>`;
-  }).join("");
-  document.getElementById("srMethod").innerHTML =
-    `<b>Method:</b> Lateral-flow immunochromatography, digital band reading &nbsp;|&nbsp; `
-    + `<b>Calibration:</b> C ${cfg.c} · T ${cfg.t} · cut-off T/C ${cfg.thr} &nbsp;|&nbsp; `
-    + `<b>Strips:</b> ${srState.strips.length}`;
-  document.getElementById("srFoot").innerHTML =
-    `<span>Baxnaano Hospital — Laboratory</span>`
-    + `<span>Daabacay: ${escapeHtml(state.session?.doctor_name || state.session?.username || "—")} · ${now.toLocaleString("en-GB")}</span>`;
+  const rows = m.items.map(it=>`<tr>
+      <td>${escapeHtml(it.name)}</td>
+      <td class="c">${it.range}</td>
+      <td class="c">${it.value.toFixed(2)}</td>
+      <td class="bar">${srBar(p, it.value)}</td></tr>`).join("");
+  const legend = (p.ranges||[]).map(r=>`<tr><td class="c">${r.r}</td>
+      <td>${r.max===null||r.max===undefined? "&ge; "+r.min : (r.min? r.min+" – <"+r.max : "&lt; "+r.max)}</td>
+      <td>${escapeHtml(r.label)}</td></tr>`).join("");
+  return `<div class="sr-page" id="srPage${i}">
+    <div class="sr-phead">
+      <div class="sr-paddr">${hdr}</div>
+      <div class="sr-pbrand">
+        <img class="sr-plogo" src="${document.querySelector('.login-logo img')?.src || ''}" alt="">
+        <div><div class="sr-pdoc">LABORATORY REPORT</div>
+             <div class="sr-psub">Quantitative Multiparameter Assay</div></div>
+      </div>
+    </div>
+    <div class="sr-pfields">
+      <div><b>Name:</b> ${escapeHtml(s._name || "—")}</div>
+      <div><b>Test:</b> ${escapeHtml(p.category? p.category+" / " : "")}${escapeHtml(p.name)}</div>
+      <div><b>ID or d.o.b.:</b> ${escapeHtml(s._id || "—")}</div>
+      <div><b>Date of Order:</b> ${escapeHtml(srVal("srOrderDate") || "—")}</div>
+      <div><b>Sample No:</b> ${escapeHtml(s._sample || "—")}</div>
+      <div><b>Print Date:</b> ${now.toLocaleDateString("en-GB")}</div>
+      <div><b>Specimen:</b> ${escapeHtml(srVal("srSpec") || "—")}</div>
+      <div><b>Referred by:</b> ${escapeHtml(srVal("srRef") || "—")}</div>
+    </div>
+    <table class="sr-ptbl">
+      <thead><tr><th style="width:34%">Antigens</th><th style="width:9%">Range</th>
+        <th style="width:14%">${escapeHtml(p.unit||"")}</th>
+        <th>${ticks.map(t=>`<span class="tk">${t}</span>`).join("")}</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <table class="sr-pleg"><thead><tr><th>Range</th><th>Conc. ${escapeHtml(p.unit||"")}</th><th>Explanation</th></tr></thead>
+      <tbody>${legend}</tbody></table>
+    <div class="sr-pcom"><div class="sr-pcom-t">Comments:</div></div>
+    ${m.cal? "" : `<div class="sr-pinv">Calibrator band lama helin — baaritaanka dib u sameeyso.</div>`}
+    <div class="sr-psign"><div><div class="sr-sline"></div>Lab Technologist</div>
+      <div><div class="sr-sline"></div>Dr. Harith Abdulkadir Sheikh Mohamud</div></div>
+  </div>`;
+}
+function srReport(){
+  const show = srState.strips.length && srState.panel;
+  document.getElementById("srReportCard").style.display = show ? "" : "none";
+  if(!show) return;
+  document.getElementById("srReports").innerHTML = srState.strips.map((s,i)=>srReportPage(s,i)).join("");
 }
 function srPrint(){ window.print(); }
 
-async function srPdfBlob(){
-  const node = document.getElementById("stripReport");
+/* ---------- save ---------- */
+async function srPdfBlobOf(node){
   const canvas = await html2canvas(node, {scale:2, backgroundColor:"#ffffff", useCORS:true});
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF("p","mm","a4");
@@ -2229,52 +2222,54 @@ async function srPdfBlob(){
   pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 8, 8, w, Math.min(h, ph-16));
   return pdf.output("blob");
 }
-
 async function srSave(){
-  const sub = srSubject();
-  if(srState.mode === "search" && !srState.patient){ Swal.fire({icon:"warning", title:"Marka hore bukaanka raadi"}); return; }
-  if(srState.mode === "manual" && !sub.name){ Swal.fire({icon:"warning", title:"Magaca bukaanka gali"}); return; }
-  if(!srState.strips.length){ Swal.fire({icon:"warning", title:"Sawir akhri marka hore"}); return; }
-  const missing = srState.strips.filter(s=>!s._id).length;
-  if(missing){
-    const go = await Swal.fire({icon:"question", title:`${missing} strip Sample ID ma leh`,
-      text:"Ma sii wadaa?", showCancelButton:true, confirmButtonText:"Haa, kaydi", cancelButtonText:"Maya"});
+  if(!srState.strips.length || !srState.panel) return;
+  const noName = srState.strips.filter(s=>!(s._name||"").trim()).length;
+  if(noName){
+    const go = await Swal.fire({icon:"question", title:`${noName} strip magac ma leh`, text:"Ma sii wadaa?",
+      showCancelButton:true, confirmButtonText:"Haa", cancelButtonText:"Maya"});
     if(!go.isConfirmed) return;
   }
   const btn = document.getElementById("srSave"); btn.disabled = true;
   Swal.fire({title:"Waa la kaydinayaa…", allowOutsideClick:false, didOpen:()=>Swal.showLoading()});
-  try{
-    const patient = srState.patient, cfg = srCfg(), now = Date.now();
-    const folder = sub.id || "manual";
-    const blob = await srPdfBlob();
-    const fileName = `strip_test_${new Date().toISOString().slice(0,10)}.pdf`;
-    const path = `${folder}/${now}_${fileName}`;
-    const {error:upErr} = await sb.storage.from(PDF_BUCKET).upload(path, blob, {contentType:"application/pdf", upsert:false});
-    if(upErr) throw upErr;
-    const {data:pub} = sb.storage.from(PDF_BUCKET).getPublicUrl(path);
-    const pdfId = genId("PDF");
-    const {error:insErr} = await sb.from("lab_pdf_files").insert({
-      id: pdfId, patient_id: sub.id, test_name: "Strip Test",
-      file_name: fileName, storage_path: path, file_url: pub.publicUrl,
-      uploaded_by: state.session.doctor_name || state.session.username
-    });
-    if(insErr) throw insErr;
-    const rows = srState.strips.map((s,i)=>{
-      const v = s._v || srClassify(s);
-      return { id: genId("STRIP"), patient_id: sub.id,
-        patient_name: sub.name || null, patient_ref: sub.number || null, sample_id: s._id || null,
-        test_name: (document.getElementById("srTest").value.trim() || "Strip Test"), result: v.label, ratio: v.ratio, control_area: v.c? v.c.area : null,
-        test_area: v.t? v.t.area : null, c_pos: cfg.c, t_pos: cfg.t, brightness: s.brightness,
-        source: "image", pdf_path: path, pdf_url: pub.publicUrl,
-        raw: {bands: s.bands, index: i+1, report_no: srState.repNo, specimen: document.getElementById("srSpec").value.trim(), lab_no: document.getElementById("srLabNo").value.trim(), referred_by: document.getElementById("srRef").value.trim()}, created_by: state.session.doctor_name || state.session.username };
-    });
-    const {error:rowErr} = await sb.from("lab_strip_tests").insert(rows);
-    if(rowErr) throw rowErr;
-    await logAudit("lab_strip_tests", pdfId, sub.id, "create", `Strip test: ${rows.length} strip (${sub.name||"—"})`);
-    Swal.close(); toast("success", "Warbixinta waa la kaydiyay"); srState.repNo = null; srReport();
-  }catch(e){
-    Swal.fire({icon:"error", title:"Kaydintu ma suurtogelin", text:e.message || "Isku day mar kale."});
-  }finally{ btn.disabled = false; }
+  const p = srState.panel, by = state.session.doctor_name || state.session.username;
+  let ok=0, fail=0;
+  for(let i=0;i<srState.strips.length;i++){
+    const s = srState.strips[i], m = s._m || srMeasure(s);
+    try{
+      const node = document.getElementById("srPage"+i);
+      const blob = await srPdfBlobOf(node);
+      const pid = s._patient ? s._patient.id : null;
+      const folder = pid || "unlinked";
+      const safe = (s._name||"patient").replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,40);
+      const fileName = `${p.id}_${safe}_${new Date().toISOString().slice(0,10)}.pdf`;
+      const path = `${folder}/${Date.now()}_${i}_${fileName}`;
+      const {error:upErr} = await sb.storage.from(PDF_BUCKET).upload(path, blob, {contentType:"application/pdf", upsert:false});
+      if(upErr) throw upErr;
+      const {data:pub} = sb.storage.from(PDF_BUCKET).getPublicUrl(path);
+      const pdfId = genId("PDF");
+      const {error:fErr} = await sb.from("lab_pdf_files").insert({
+        id:pdfId, patient_id:pid, test_name:p.name, file_name:fileName,
+        storage_path:path, file_url:pub.publicUrl, uploaded_by:by });
+      if(fErr) throw fErr;
+      const {error:rErr} = await sb.from("lab_strip_tests").insert({
+        id: genId("STRIP"), patient_id: pid, patient_name: s._name || null, patient_ref: s._id || null,
+        sample_id: s._sample || null, test_name: p.name,
+        result: m.items.map(it=>`${it.name}: ${it.value.toFixed(2)} (R${it.range})`).join("; "),
+        ratio: null, control_area: m.cal ? m.cal.area : null, test_area: null,
+        c_pos: +srVal("srC"), t_pos: null, brightness: s.brightness, source: "image",
+        pdf_path: path, pdf_url: pub.publicUrl, created_by: by,
+        raw: { panel:p.id, unit:p.unit, scale_k:+srVal("srK"), analytes:m.items,
+               bands:s.bands, specimen:srVal("srSpec"), referred_by:srVal("srRef"),
+               order_date:srVal("srOrderDate"), calibrator_found: !!m.cal } });
+      if(rErr) throw rErr;
+      await logAudit("lab_strip_tests", pdfId, pid, "create", `${p.name}: ${s._name||"—"} (${s._id||"—"})`);
+      ok++;
+    }catch(e){ fail++; console.error("strip save failed", i, e); }
+  }
+  Swal.close(); btn.disabled = false;
+  if(fail) Swal.fire({icon: ok? "warning":"error", title:`${ok} la kaydiyay, ${fail} way guuldarraysteen`});
+  else toast("success", `${ok} warqadood oo la kaydiyay`);
 }
 
 </script>
