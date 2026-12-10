@@ -814,6 +814,16 @@ table.data-table tr:hover td{background:#FAFAFC;}
           <div style="flex:1; min-width:120px;"><label class="sr-lbl">Scale k</label><input class="input" id="srK" type="number" step="0.1"></div>
           <div style="align-self:flex-end;"><button class="btn btn-outline" onclick="srLearn()">Ka baro sawirka</button></div>
         </div>
+        <div class="sr-sect">Qoondaynta xariiqyada — hal mar</div>
+        <div class="sr-hint" style="margin-top:4px">
+          Akhri strip hal mar (ugu fiican mid natiijadiisa la og yahay), kadib xariiq kasta u sheeg waxa ay tahay.
+          Marka la kaydiyo, meelahaas ayaa loo isticmaalayaa strip walba oo danbeeya.
+        </div>
+        <div id="srAssign" class="sr-ant"></div>
+        <div class="sr-row" style="margin-top:10px;">
+          <button class="btn btn-outline" onclick="srAssignFromStrip(0)">Ka soo qaad Strip 1</button>
+          <button class="btn btn-teal" onclick="srSaveAssign()"><i class="bi bi-check2"></i> Kaydi qoondaynta</button>
+        </div>
         <div class="sr-sect">Standard lines (5) — meesha iyo qiimaha warqadda lot-ka</div>
         <div id="srStandards" class="sr-ant"></div>
         <div class="sr-sect">Antigens — meesha xariiqda</div>
@@ -2352,9 +2362,10 @@ function srStandards(s){
   const tol = +srVal("srTol");
   const grid = srGrid(s);
   const found = defs.map(d=>{
+    if(d.pos !== null && d.pos !== undefined)
+      return {...d, band: srNear(s.bands, d.pos, (grid? grid.tol : tol))};
     if(d.slot && grid) return {...d, pos: grid.slots[d.slot-1], band: srSlotBand(s, grid, d.slot)};
-    if(d.pos === null || d.pos === undefined) return {...d, band:null};
-    return {...d, band: srNear(s.bands, d.pos, tol)};
+    return {...d, band:null};
   });
   const usable = found.filter(f=>f.band && f.gray_c !== null && f.gray_c !== undefined);
   const curve = srFitCurve(usable.map(f=>({x:f.band.area, y:f.gray_c})));
@@ -2398,7 +2409,7 @@ function srMeasure(s){
   const items = (p.analytes||[]).map((a,idx)=>{
     const manual = (s._vals && s._vals[idx] !== undefined && s._vals[idx] !== "") ? +s._vals[idx] : null;
     const gridPos = (a.slot && std.grid) ? std.grid.slots[a.slot-1] : null;
-    const usePos = (gridPos !== null && gridPos !== undefined) ? gridPos : a.pos;
+    const usePos = (a.pos !== null && a.pos !== undefined) ? a.pos : gridPos;
     const band = (usePos === null || usePos === undefined) ? null
                : srNear(s.bands, usePos, (std.grid? std.grid.tol : tol));
     const signal = band ? band.area : null;                 // background-corrected OD area
@@ -2873,6 +2884,51 @@ function chatStart(){
   chatLoad(true);
   clearInterval(chatState.timer);
   chatState.timer = setInterval(chatLoad, 12000);
+}
+
+/* ---------- one-time slot assignment ---------- */
+function srAssignFromStrip(i){
+  const s = srState.strips[i];
+  if(!s){ Swal.fire({icon:"info", title:"Marka hore sawir akhri"}); return; }
+  const p = srState.panel; if(!p) return;
+  const opts = [{v:"", t:"—"}]
+    .concat((p.standards||[]).map(d=>({v:"s"+d.i, t:"Standard "+d.i+(d.conc!=null? ` (${d.conc} ${p.unit||""})`:"")})))
+    .concat((p.analytes||[]).map((a,k)=>({v:"a"+k, t:"Antigen: "+a.name})));
+  const bands = s.bands.slice().sort((x,y)=>x.pos-y.pos);
+  srState._assignBands = bands;
+  document.getElementById("srAssign").innerHTML = bands.map((b,k)=>`
+    <div class="sr-row" style="margin-top:6px; align-items:center;">
+      <div style="flex:1; min-width:150px;" class="sr-hint" >
+        pos <b>${b.pos.toFixed(4)}</b> · OD ${b.od.toFixed(4)} · signal ${b.area.toFixed(3)} · SNR ${b.snr}
+      </div>
+      <div style="flex:1; min-width:170px;">
+        <select class="input" id="srAs${k}">
+          ${opts.map(o=>`<option value="${o.v}">${escapeHtml(o.t)}</option>`).join("")}
+        </select>
+      </div>
+    </div>`).join("") || `<div class="sr-hint">Xariiq lama helin — sawir dhow qaad.</div>`;
+}
+async function srSaveAssign(){
+  const p = srState.panel, bands = srState._assignBands || [];
+  if(!p || !bands.length){ Swal.fire({icon:"info", title:"Marka hore 'Ka soo qaad Strip 1' riix"}); return; }
+  let nStd = 0, nAg = 0;
+  bands.forEach((b,k)=>{
+    const v = (document.getElementById("srAs"+k)||{}).value || "";
+    if(v.startsWith("s")){ const d = (p.standards||[]).find(x=>String(x.i)===v.slice(1)); if(d){ d.pos = b.pos; nStd++; } }
+    else if(v.startsWith("a")){ const a = (p.analytes||[])[+v.slice(1)]; if(a){ a.pos = b.pos; nAg++; } }
+  });
+  if(!nStd && !nAg){ Swal.fire({icon:"warning", title:"Waxba lama qoondayn"}); return; }
+  const anchorsSet = (p.standards||[]).filter(d=>d.anchor && d.pos!=null).length;
+  const agSet = (p.analytes||[]).filter(a=>a.pos!=null).length;
+  const curve = Object.assign({}, p.curve||{});
+  curve.grid = Object.assign({}, curve.grid||{}, {slot_map_confirmed: (anchorsSet>=3 && agSet>=1)});
+  const {error} = await sb.from("lab_strip_panels").update({
+    standards:p.standards, analytes:p.analytes, curve, updated_at:new Date().toISOString()
+  }).eq("id", p.id);
+  if(error){ Swal.fire({icon:"error", title:"Kaydintu ma suurtogelin", text:error.message}); return; }
+  p.curve = curve;
+  toast("success", `${nStd} standard, ${nAg} antigen la kaydiyay`);
+  srRender();
 }
 </script>
 </body>
