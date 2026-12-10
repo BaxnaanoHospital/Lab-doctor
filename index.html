@@ -312,12 +312,22 @@ table.data-table tr:hover td{background:#FAFAFC;}
 .sr-kv td:first-child{color:var(--text-muted);}
 .sr-actions{display:flex; gap:10px; justify-content:flex-end; padding:12px 14px; border-bottom:1px solid var(--border); flex-wrap:wrap;}
 .sr-report{padding:26px 28px; background:#fff; color:#1a1a1a;}
-.sr-head{display:flex; align-items:center; gap:16px; border-bottom:2px solid #0f766e; padding-bottom:14px;}
+.sr-head{display:flex; align-items:center; gap:16px; border-bottom:2.5px solid #0f766e; padding-bottom:12px;}
+.sr-head-txt{flex:1;}
+.sr-head-right{text-align:right;}
+.sr-doc{font-size:12px; font-weight:800; letter-spacing:1.6px; color:#0f766e;}
+.sr-repno{font-size:11.5px; color:#555; margin-top:3px;}
+.sr-title{text-align:center; font-size:13px; font-weight:800; letter-spacing:1.2px; margin:14px 0 2px; padding:6px; background:#f1f5f4; border:1px solid #d7dedd;}
+.sr-meth{margin-top:10px; font-size:12px; color:#333;}
+.sr-foot{margin-top:18px; padding-top:8px; border-top:1px solid #d7dedd; font-size:10.5px; color:#666; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;}
+.sr-sline{border-top:1px solid #333; width:200px; margin-bottom:4px;}
 .sr-head img{width:74px; height:74px; object-fit:contain;}
 .sr-head h1{margin:0; font-size:19px; letter-spacing:.4px; color:#0f766e;}
 .sr-tag{font-size:12px; color:#555; font-style:italic;}
 .sr-sub{font-size:13px; margin-top:4px; font-weight:600;}
-.sr-meta{display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:7px 18px; margin:16px 0; font-size:13px;}
+.sr-meta{display:grid; grid-template-columns:1fr 1fr; gap:0; margin:12px 0 14px; font-size:12.5px; border:1px solid #d7dedd;}
+.sr-meta div{padding:5px 10px; border-bottom:1px solid #eceeed;}
+.sr-meta div:nth-child(odd){border-right:1px solid #eceeed;}
 .sr-meta b{color:#555; font-weight:600;}
 .sr-tbl{width:100%; border-collapse:collapse; font-size:13px;}
 .sr-tbl th{background:#f1f5f4; text-align:left; padding:8px 9px; border:1px solid #d7dedd; font-size:11.5px; text-transform:uppercase;}
@@ -723,6 +733,24 @@ table.data-table tr:hover td{background:#FAFAFC;}
             <button class="btn btn-teal" id="srGo" disabled onclick="srRun()"><i class="bi bi-upc-scan"></i> Akhri</button>
           </div>
         </div>
+        <div class="sr-row" style="margin-top:12px;">
+          <div style="flex:1; min-width:180px;">
+            <label class="sr-lbl">Magaca baaritaanka</label>
+            <input class="input" id="srTest" value="Rapid Strip Test" oninput="srReport()">
+          </div>
+          <div style="flex:1; min-width:150px;">
+            <label class="sr-lbl">Specimen</label>
+            <input class="input" id="srSpec" value="Serum" oninput="srReport()">
+          </div>
+          <div style="flex:1; min-width:150px;">
+            <label class="sr-lbl">Lab No.</label>
+            <input class="input" id="srLabNo" placeholder="tusaale 43AL" oninput="srReport()">
+          </div>
+          <div style="flex:1; min-width:170px;">
+            <label class="sr-lbl">Referred by</label>
+            <input class="input" id="srRef" placeholder="Dr. …" oninput="srReport()">
+          </div>
+        </div>
         <div class="sr-hint">Ugu fiican: iftiin siman, kor ka sawir si toosan, hadh yaanu ku dhicin, strip-yada isbarbar yaal.</div>
         <div id="srStatus" class="sr-hint"></div>
       </div>
@@ -755,23 +783,29 @@ table.data-table tr:hover td{background:#FAFAFC;}
             <div class="sr-head-txt">
               <h1>BAXNAANO HOSPITAL</h1>
               <div class="sr-tag">Treatment and beyond</div>
-              <div class="sr-sub">Laboratory — Rapid Strip Test Report</div>
+            </div>
+            <div class="sr-head-right">
+              <div class="sr-doc">LABORATORY REPORT</div>
+              <div id="srRepNo" class="sr-repno"></div>
             </div>
           </div>
+          <div class="sr-title">RAPID IMMUNOCHROMATOGRAPHIC TEST</div>
           <div class="sr-meta" id="srMeta"></div>
           <table class="sr-tbl">
-            <thead><tr><th>#</th><th>Sample ID</th><th>Control</th><th>T/C</th><th>Result</th></tr></thead>
+            <thead><tr><th style="width:38px">#</th><th>Sample ID</th><th>Test</th><th>Result</th><th>Control</th><th>T/C index</th></tr></thead>
             <tbody id="srTblBody"></tbody>
           </table>
+          <div class="sr-meth" id="srMethod"></div>
           <div class="sr-note">
-            Habka: akhris sawir/scan ah oo lagu cabbiray xoogga xariiqyada (band intensity), control line lagu cayaaray.
+            Qaabka akhrinta: sawir/scan lagu cabbiray xoogga xariiqyada (band intensity), control line lagu cayaaray.
             Ma aha qalab IVD la ansixiyay — xaqiijinta dhakhtarka ayaa loo baahan yahay.
+            Natiijadu waxay quseysaa oo keliya sample-yada kor ku xusan.
           </div>
           <div class="sr-sign">
-            <div>Lab: ____________________</div>
-            <div>Doctor: ____________________</div>
+            <div><div class="sr-sline"></div>Lab Technologist</div>
+            <div><div class="sr-sline"></div>Dr. Harith Abdulkadir Sheikh Mohamud</div>
           </div>
-        </div>
+          <div class="sr-foot" id="srFoot"></div>
       </div>
     </section>
 
@@ -2116,22 +2150,37 @@ function srRender(){
 
 function srReport(){
   const p = srState.patient, cfg = srCfg();
+  const val = id => (document.getElementById(id)?.value || "").trim();
   document.getElementById("srReportCard").style.display = srState.strips.length ? "" : "none";
-  document.getElementById("srMeta").innerHTML = `
-    <div><b>Patient:</b> ${escapeHtml(p?.name || "—")}</div>
-    <div><b>Patient No:</b> ${escapeHtml(p?.patient_number || "—")}</div>
-    <div><b>Age / Sex:</b> ${escapeHtml(String(p?.age ?? "—"))} / ${escapeHtml(p?.sex || "—")}</div>
-    <div><b>Patient ID:</b> ${escapeHtml(p?.id || "—")}</div>
-    <div><b>Date:</b> ${new Date().toLocaleString("en-GB")}</div>
-    <div><b>Calibration:</b> C ${cfg.c} / T ${cfg.t}</div>`;
+  const now = new Date();
+  srState.repNo = srState.repNo || ("SR-" + now.getFullYear() + String(now.getMonth()+1).padStart(2,"0")
+                   + String(now.getDate()).padStart(2,"0") + "-" + String(Date.now()).slice(-4));
+  document.getElementById("srRepNo").textContent = "Report No: " + srState.repNo;
+  const row = (k,v) => `<div><b>${k}:</b> ${v}</div>`;
+  document.getElementById("srMeta").innerHTML =
+      row("Patient", escapeHtml(p?.name || "—"))
+    + row("Patient No", escapeHtml(p?.patient_number || "—"))
+    + row("Age / Sex", escapeHtml(String(p?.age ?? "—")) + " / " + escapeHtml(p?.sex || "—"))
+    + row("Patient ID", escapeHtml(p?.id || "—"))
+    + row("Specimen", escapeHtml(val("srSpec") || "—"))
+    + row("Lab No", escapeHtml(val("srLabNo") || "—"))
+    + row("Referred by", escapeHtml(val("srRef") || "—"))
+    + row("Reported", now.toLocaleString("en-GB"));
+  const testName = escapeHtml(val("srTest") || "Rapid Strip Test");
   document.getElementById("srTblBody").innerHTML = srState.strips.map((s,i)=>{
     const v = s._v || srClassify(s);
-    return `<tr><td>${i+1}</td><td>${escapeHtml(s._id||"—")}</td>
-      <td>${v.c? "Valid" : "Missing"}</td><td>${v.ratio===null? "—" : v.ratio.toFixed(2)}</td>
-      <td><b>${v.label}</b></td></tr>`;
+    return `<tr><td>${i+1}</td><td>${escapeHtml(s._id||"—")}</td><td>${testName}</td>
+      <td><b>${v.label}</b></td><td>${v.c? "Valid":"Missing"}</td>
+      <td>${v.ratio===null? "—" : v.ratio.toFixed(2)}</td></tr>`;
   }).join("");
+  document.getElementById("srMethod").innerHTML =
+    `<b>Method:</b> Lateral-flow immunochromatography, digital band reading &nbsp;|&nbsp; `
+    + `<b>Calibration:</b> C ${cfg.c} · T ${cfg.t} · cut-off T/C ${cfg.thr} &nbsp;|&nbsp; `
+    + `<b>Strips:</b> ${srState.strips.length}`;
+  document.getElementById("srFoot").innerHTML =
+    `<span>Baxnaano Hospital — Laboratory</span>`
+    + `<span>Daabacay: ${escapeHtml(state.session?.doctor_name || state.session?.username || "—")} · ${now.toLocaleString("en-GB")}</span>`;
 }
-
 function srPrint(){ window.print(); }
 
 async function srPdfBlob(){
@@ -2174,15 +2223,15 @@ async function srSave(){
     const rows = srState.strips.map((s,i)=>{
       const v = s._v || srClassify(s);
       return { id: genId("STRIP"), patient_id: patient.id, sample_id: s._id || null,
-        test_name: "Strip Test", result: v.label, ratio: v.ratio, control_area: v.c? v.c.area : null,
+        test_name: (document.getElementById("srTest").value.trim() || "Strip Test"), result: v.label, ratio: v.ratio, control_area: v.c? v.c.area : null,
         test_area: v.t? v.t.area : null, c_pos: cfg.c, t_pos: cfg.t, brightness: s.brightness,
         source: "image", pdf_path: path, pdf_url: pub.publicUrl,
-        raw: {bands: s.bands, index: i+1}, created_by: state.session.doctor_name || state.session.username };
+        raw: {bands: s.bands, index: i+1, report_no: srState.repNo, specimen: document.getElementById("srSpec").value.trim(), lab_no: document.getElementById("srLabNo").value.trim(), referred_by: document.getElementById("srRef").value.trim()}, created_by: state.session.doctor_name || state.session.username };
     });
     const {error:rowErr} = await sb.from("lab_strip_tests").insert(rows);
     if(rowErr) throw rowErr;
     await logAudit("lab_strip_tests", pdfId, patient.id, "create", `Strip test: ${rows.length} strip`);
-    Swal.close(); toast("success", "Warbixinta waa la kaydiyay");
+    Swal.close(); toast("success", "Warbixinta waa la kaydiyay"); srState.repNo = null; srReport();
   }catch(e){
     Swal.fire({icon:"error", title:"Kaydintu ma suurtogelin", text:e.message || "Isku day mar kale."});
   }finally{ btn.disabled = false; }
