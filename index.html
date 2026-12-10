@@ -707,16 +707,47 @@ table.data-table tr:hover td{background:#FAFAFC;}
       </div>
 
       <div class="card" style="padding:16px; margin-bottom:14px;">
-        <div class="sr-row">
-          <div style="flex:1; min-width:220px;">
-            <label class="sr-lbl">1 — Patient ID ama Patient Number</label>
-            <input class="input" id="srPatient" placeholder="Tusaale: P_123 ama 1045">
-          </div>
-          <div style="align-self:flex-end;">
-            <button class="btn btn-teal" onclick="srFindPatient()"><i class="bi bi-search"></i> Raadi</button>
-          </div>
+        <div class="tabs" id="srModeTabs">
+          <button class="tab-btn active" data-mode="search" onclick="srMode('search')">Bukaan diiwaangashan</button>
+          <button class="tab-btn" data-mode="manual" onclick="srMode('manual')">Gacan ku gali</button>
         </div>
-        <div id="srPatientBox" class="sr-pt"></div>
+
+        <div id="srModeSearch">
+          <div class="sr-row">
+            <div style="flex:1; min-width:220px;">
+              <label class="sr-lbl">Patient ID ama Patient Number</label>
+              <input class="input" id="srPatient" placeholder="Tusaale: P_123 ama 1045">
+            </div>
+            <div style="align-self:flex-end;">
+              <button class="btn btn-teal" onclick="srFindPatient()"><i class="bi bi-search"></i> Raadi</button>
+            </div>
+          </div>
+          <div id="srPatientBox" class="sr-pt"></div>
+        </div>
+
+        <div id="srModeManual" style="display:none;">
+          <div class="sr-row">
+            <div style="flex:2; min-width:220px;">
+              <label class="sr-lbl">Magaca bukaanka</label>
+              <input class="input" id="srName" placeholder="Magaca oo buuxa" oninput="srReport()">
+            </div>
+            <div style="flex:1; min-width:150px;">
+              <label class="sr-lbl">ID / Patient No</label>
+              <input class="input" id="srRef2" placeholder="tusaale 1045" oninput="srReport()">
+            </div>
+            <div style="flex:1; min-width:110px;">
+              <label class="sr-lbl">Da'</label>
+              <input class="input" id="srAge" placeholder="34" oninput="srReport()">
+            </div>
+            <div style="flex:1; min-width:130px;">
+              <label class="sr-lbl">Jinsi</label>
+              <select class="input" id="srSex" onchange="srReport()">
+                <option value="">—</option><option>Male</option><option>Female</option>
+              </select>
+            </div>
+          </div>
+          <div class="sr-hint">Gacan ku gelintu ma xidhiidhiyo diiwaanka bukaanka — warbixinta iyo xogta waa la kaydinayaa, laakiin bukaan gaar ah lagama furi karo. Haddii bukaanku diiwaan leeyahay, "Bukaan diiwaangashan" isticmaal.</div>
+        </div>
       </div>
 
       <div class="card" style="padding:16px; margin-bottom:14px;">
@@ -2011,7 +2042,7 @@ function analyzeStrips(img, opt) {
 }
 
 
-const srState = { img:null, strips:[], patient:null };
+const srState = { img:null, strips:[], patient:null, mode:"search", repNo:null };
 
 function srCfg(){
   return { c:+document.getElementById("srC").value, t:+document.getElementById("srT").value,
@@ -2031,6 +2062,23 @@ function initStripReader(){
     const el=document.getElementById(id);
     if(el && !el.dataset.bound){ el.dataset.bound="1"; el.addEventListener("input", ()=>{ srSaveCfg(); if(srState.strips.length) srRender(); }); }
   });
+}
+function srMode(m){
+  srState.mode = m;
+  document.getElementById("srModeSearch").style.display = (m==="search") ? "" : "none";
+  document.getElementById("srModeManual").style.display = (m==="manual") ? "" : "none";
+  document.querySelectorAll("#srModeTabs .tab-btn").forEach(b=>b.classList.toggle("active", b.dataset.mode===m));
+  srReport();
+}
+function srSubject(){
+  const v = id => (document.getElementById(id)?.value || "").trim();
+  if(srState.mode === "manual"){
+    return { linked:false, name:v("srName"), number:v("srRef2"),
+             age:v("srAge"), sex:v("srSex"), id:null };
+  }
+  const p = srState.patient;
+  return { linked:!!p, name:p?.name || "", number:p?.patient_number || "",
+           age:(p?.age ?? ""), sex:p?.sex || "", id:p?.id || null };
 }
 function srStatus(m){ document.getElementById("srStatus").textContent = m||""; }
 
@@ -2149,7 +2197,7 @@ function srRender(){
 }
 
 function srReport(){
-  const p = srState.patient, cfg = srCfg();
+  const sub = srSubject(), cfg = srCfg();
   const val = id => (document.getElementById(id)?.value || "").trim();
   document.getElementById("srReportCard").style.display = srState.strips.length ? "" : "none";
   const now = new Date();
@@ -2158,10 +2206,10 @@ function srReport(){
   document.getElementById("srRepNo").textContent = "Report No: " + srState.repNo;
   const row = (k,v) => `<div><b>${k}:</b> ${v}</div>`;
   document.getElementById("srMeta").innerHTML =
-      row("Patient", escapeHtml(p?.name || "—"))
-    + row("Patient No", escapeHtml(p?.patient_number || "—"))
-    + row("Age / Sex", escapeHtml(String(p?.age ?? "—")) + " / " + escapeHtml(p?.sex || "—"))
-    + row("Patient ID", escapeHtml(p?.id || "—"))
+      row("Patient", escapeHtml(sub.name || "—"))
+    + row("Patient No", escapeHtml(sub.number || "—"))
+    + row("Age / Sex", escapeHtml(String(sub.age || "—")) + " / " + escapeHtml(sub.sex || "—"))
+    + row("Patient ID", escapeHtml(sub.id || (sub.number ? "(gacan)" : "—")))
     + row("Specimen", escapeHtml(val("srSpec") || "—"))
     + row("Lab No", escapeHtml(val("srLabNo") || "—"))
     + row("Referred by", escapeHtml(val("srRef") || "—"))
@@ -2195,7 +2243,9 @@ async function srPdfBlob(){
 }
 
 async function srSave(){
-  if(!srState.patient){ Swal.fire({icon:"warning", title:"Marka hore bukaanka raadi"}); return; }
+  const sub = srSubject();
+  if(srState.mode === "search" && !srState.patient){ Swal.fire({icon:"warning", title:"Marka hore bukaanka raadi"}); return; }
+  if(srState.mode === "manual" && !sub.name){ Swal.fire({icon:"warning", title:"Magaca bukaanka gali"}); return; }
   if(!srState.strips.length){ Swal.fire({icon:"warning", title:"Sawir akhri marka hore"}); return; }
   const missing = srState.strips.filter(s=>!s._id).length;
   if(missing){
@@ -2207,22 +2257,24 @@ async function srSave(){
   Swal.fire({title:"Waa la kaydinayaa…", allowOutsideClick:false, didOpen:()=>Swal.showLoading()});
   try{
     const patient = srState.patient, cfg = srCfg(), now = Date.now();
+    const folder = sub.id || "manual";
     const blob = await srPdfBlob();
     const fileName = `strip_test_${new Date().toISOString().slice(0,10)}.pdf`;
-    const path = `${patient.id}/${now}_${fileName}`;
+    const path = `${folder}/${now}_${fileName}`;
     const {error:upErr} = await sb.storage.from(PDF_BUCKET).upload(path, blob, {contentType:"application/pdf", upsert:false});
     if(upErr) throw upErr;
     const {data:pub} = sb.storage.from(PDF_BUCKET).getPublicUrl(path);
     const pdfId = genId("PDF");
     const {error:insErr} = await sb.from("lab_pdf_files").insert({
-      id: pdfId, patient_id: patient.id, test_name: "Strip Test",
+      id: pdfId, patient_id: sub.id, test_name: "Strip Test",
       file_name: fileName, storage_path: path, file_url: pub.publicUrl,
       uploaded_by: state.session.doctor_name || state.session.username
     });
     if(insErr) throw insErr;
     const rows = srState.strips.map((s,i)=>{
       const v = s._v || srClassify(s);
-      return { id: genId("STRIP"), patient_id: patient.id, sample_id: s._id || null,
+      return { id: genId("STRIP"), patient_id: sub.id,
+        patient_name: sub.name || null, patient_ref: sub.number || null, sample_id: s._id || null,
         test_name: (document.getElementById("srTest").value.trim() || "Strip Test"), result: v.label, ratio: v.ratio, control_area: v.c? v.c.area : null,
         test_area: v.t? v.t.area : null, c_pos: cfg.c, t_pos: cfg.t, brightness: s.brightness,
         source: "image", pdf_path: path, pdf_url: pub.publicUrl,
@@ -2230,7 +2282,7 @@ async function srSave(){
     });
     const {error:rowErr} = await sb.from("lab_strip_tests").insert(rows);
     if(rowErr) throw rowErr;
-    await logAudit("lab_strip_tests", pdfId, patient.id, "create", `Strip test: ${rows.length} strip`);
+    await logAudit("lab_strip_tests", pdfId, sub.id, "create", `Strip test: ${rows.length} strip (${sub.name||"—"})`);
     Swal.close(); toast("success", "Warbixinta waa la kaydiyay"); srState.repNo = null; srReport();
   }catch(e){
     Swal.fire({icon:"error", title:"Kaydintu ma suurtogelin", text:e.message || "Isku day mar kale."});
