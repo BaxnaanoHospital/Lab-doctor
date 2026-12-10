@@ -1999,87 +1999,137 @@ function fieldHelp(key){
    ============================================================ */
 function analyzeStrips(img, opt) {
   opt = Object.assign({
-    chan: 4, satMax: 0.30, briMin: 90,
-    minHeight: 120, minWidth: 10, minAspect: 4,
+    chan: 4, satMax: 0.30, briMin: 90, greenMax: 14,
+    minLen: 120, minThick: 7, minAspect: 4,
     edgeFrac: 0.06, snrMin: 3.0, minOD: 0.012, maxBandFrac: 0.10, stepRel: null
   }, opt || {});
   const { data, width: W, height: H } = img, C = opt.chan;
-
-  /* ---- 1. white (membrane) runs per row ---- */
-  const runsByRow = [];
-  for (let y = 0; y < H; y++) {
-    const runs = []; let s = -1;
-    for (let x = 0; x < W; x++) {
-      const i = (y * W + x) * C, r = data[i], g = data[i + 1], b = data[i + 2];
-      const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-      const white = mx > opt.briMin && (mx - mn) / (mx || 1) < opt.satMax;
-      if (white && s < 0) s = x;
-      else if (!white && s >= 0) { if (x - s >= opt.minWidth) runs.push([s, x]); s = -1; }
-    }
-    if (s >= 0 && W - s >= opt.minWidth) runs.push([s, W]);
-    runsByRow.push(runs);
-  }
-
-  /* ---- 2. link runs into tracks ---- */
-  const tracks = []; let active = [];
-  for (let y = 0; y < H; y++) {
-    const next = [];
-    for (const run of runsByRow[y]) {
-      let best = null, bestOv = 0;
-      for (const t of active) {
-        const last = t.rows[t.rows.length - 1];
-        const ov = Math.min(last[1], run[1]) - Math.max(last[0], run[0]);
-        if (ov > bestOv && ov > 0.5 * Math.min(last[1] - last[0], run[1] - run[0])) { best = t; bestOv = ov; }
-      }
-      if (best && !next.includes(best)) { best.rows.push(run); best.ys.push(y); next.push(best); }
-      else if (!best) { const t = { rows: [run], ys: [y] }; tracks.push(t); next.push(t); }
-    }
-    active = next;
-  }
-
+  const gi = i => data[i + 1] - (data[i] + data[i + 2]) / 2;
   const median = a => { const b = a.slice().sort((p, q) => p - q); return b[b.length >> 1]; };
   const quantile = (a, q) => { const b = a.slice().sort((p, q2) => p - q2); return b[Math.min(b.length - 1, Math.max(0, Math.round(q * (b.length - 1))))]; };
 
-  /* ---- 3. per-track profile, OD, bands ---- */
-  const out = [];
-  for (const t of tracks) {
-    const h = t.rows.length;
-    const widths = t.rows.map(r => r[1] - r[0]);
-    const medW = median(widths);
-    if (h < opt.minHeight || medW < opt.minWidth || h / medW < opt.minAspect) continue;
-    let a = 0, b = h - 1;
-    while (a < b && Math.abs(widths[a] - medW) > 0.3 * medW) a++;
-    while (b > a && Math.abs(widths[b] - medW) > 0.3 * medW) b--;
-    if (b - a < opt.minHeight) continue;
+  /* ---- 1. find the rack: the cassette bodies are strongly green ---- */
+  const sub = Math.max(1, Math.round(Math.sqrt(W * H) / 800));
+  const hist = new Int32Array(256);
+  let nSamp = 0;
+  for (let y = 0; y < H; y += sub) for (let x = 0; x < W; x += sub) {
+    const v = Math.round(gi((y * W + x) * C)) + 128;
+    hist[v < 0 ? 0 : (v > 255 ? 255 : v)]++; nSamp++;
+  }
+  let acc = 0, p85 = 128;
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc >= nSamp * 0.85) { p85 = i - 128; break; } }
+  const gThr = Math.max(18, p85 * 0.5);
 
-    // intensity profile: trimmed median across the central 60% of the window
+  const colN = new Int32Array(W), rowN = new Int32Array(H);
+  let gTot = 0;
+  for (let y = 0; y < H; y += sub) for (let x = 0; x < W; x += sub) {
+    if (gi((y * W + x) * C) > gThr) { colN[x]++; rowN[y]++; gTot++; }
+  }
+  const spanOf = (arr, n, total) => {
+    let a = 0, lo = 0, hi = n - 1;
+    for (let i = 0; i < n; i++) { a += arr[i]; if (a >= total * 0.01) { lo = i; break; } }
+    a = 0;
+    for (let i = n - 1; i >= 0; i--) { a += arr[i]; if (a >= total * 0.01) { hi = i; break; } }
+    return [lo, hi];
+  };
+  let X0 = 0, X1 = W - 1, Y0 = 0, Y1 = H - 1, rackFound = false;
+  if (gTot > nSamp * 0.01) {
+    const [a0, a1] = spanOf(colN, W, gTot), [b0, b1] = spanOf(rowN, H, gTot);
+    if (a1 - a0 > 40 && b1 - b0 > 40) {
+      const mx = Math.round((a1 - a0) * 0.06), my = Math.round((b1 - b0) * 0.06);
+      X0 = Math.max(0, a0 - mx); X1 = Math.min(W - 1, a1 + mx);
+      Y0 = Math.max(0, b0 - my); Y1 = Math.min(H - 1, b1 + my);
+      rackFound = true;
+    }
+  }
+
+  /* ---- 2. membrane windows inside the rack: bright, unsaturated, not green ---- */
+  const parent = [0];
+  const find = a => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
+  const union = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[b] = a; };
+  const runs = [];
+  let prev = [];
+  for (let y = Y0; y <= Y1; y++) {
+    const cur = []; let s = -1;
+    for (let x = X0; x <= X1 + 1; x++) {
+      let w = false;
+      if (x <= X1) {
+        const i = (y * W + x) * C, r = data[i], g = data[i + 1], b = data[i + 2];
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        w = mx > opt.briMin && (mx - mn) / (mx || 1) < opt.satMax && (g - (r + b) / 2) < opt.greenMax;
+      }
+      if (w && s < 0) s = x;
+      else if (!w && s >= 0) { if (x - s >= 3) cur.push({ y, s, e: x - 1, l: 0 }); s = -1; }
+    }
+    for (const rn of cur) {
+      for (const pr of prev) {
+        if (pr.e < rn.s || pr.s > rn.e) continue;
+        if (!rn.l) rn.l = find(pr.l); else union(rn.l, pr.l);
+      }
+      if (!rn.l) { const l = parent.length; parent.push(l); rn.l = l; }
+      runs.push(rn);
+    }
+    prev = cur;
+  }
+  const groups = new Map();
+  for (const rn of runs) {
+    const l = find(rn.l);
+    let g2 = groups.get(l);
+    if (!g2) { g2 = { x0: rn.s, x1: rn.e, y0: rn.y, y1: rn.y, area: 0 }; groups.set(l, g2); }
+    if (rn.s < g2.x0) g2.x0 = rn.s; if (rn.e > g2.x1) g2.x1 = rn.e;
+    if (rn.y < g2.y0) g2.y0 = rn.y; if (rn.y > g2.y1) g2.y1 = rn.y;
+    g2.area += rn.e - rn.s + 1;
+  }
+  let wins = [];
+  groups.forEach(g2 => {
+    const w = g2.x1 - g2.x0 + 1, h = g2.y1 - g2.y0 + 1;
+    const len = Math.max(w, h), thick = Math.min(w, h);
+    if (thick < opt.minThick || len < opt.minLen || len / thick < opt.minAspect) return;
+    if (g2.area < 0.45 * w * h) return;                 // must be a filled rectangle
+    wins.push({ x: g2.x0, y: g2.y0, w, h, len, thick });
+  });
+  if (!wins.length) return [];
+
+  /* keep one consistent family (one rack of identical cassettes) */
+  if (wins.length > 2) {
+    const mL = median(wins.map(o => o.len)), mT = median(wins.map(o => o.thick));
+    const keep = wins.filter(o => Math.abs(o.len - mL) <= 0.35 * mL && Math.abs(o.thick - mT) <= 0.7 * mT);
+    if (keep.length >= 2) wins = keep;
+  }
+  const horiz = median(wins.map(o => o.w)) > median(wins.map(o => o.h));
+  wins = wins.filter(o => (o.w > o.h) === horiz);
+  wins.sort((p, q) => horiz ? (p.y - q.y) : (p.x - q.x));
+
+  /* ---- 3. per window: profile along the long axis, OD, bands ---- */
+  const out = [];
+  for (const o of wins) {
+    const n = horiz ? o.w : o.h, t = horiz ? o.h : o.w;
+    const c0 = Math.max(0, Math.round(t * 0.25)), c1 = Math.min(t - 1, Math.round(t * 0.75));
     const prof = [];
-    for (let k = a; k <= b; k++) {
-      const [x0, x1] = t.rows[k], y = t.ys[k];
-      const c0 = Math.round(x0 + (x1 - x0) * 0.2), c1 = Math.round(x0 + (x1 - x0) * 0.8);
+    for (let k = 0; k < n; k++) {
       const vals = [];
-      for (let x = c0; x < c1; x++) { const i = (y * W + x) * C; vals.push((data[i] + data[i + 1] + data[i + 2]) / 3); }
+      for (let m = c0; m <= c1; m++) {
+        const x = horiz ? o.x + k : o.x + m, y = horiz ? o.y + m : o.y + k;
+        const i = (y * W + x) * C;
+        vals.push((data[i] + data[i + 1] + data[i + 2]) / 3);
+      }
       vals.sort((p, q) => p - q);
-      const cut = Math.max(1, (vals.length * 0.2) | 0);
+      const cut = Math.max(0, (vals.length * 0.2) | 0);
       const core = vals.length > 2 * cut ? vals.slice(cut, vals.length - cut) : vals;
       prof.push(core[core.length >> 1]);
     }
-    const n = prof.length;
     const sm = prof.map((_, i) => (prof[Math.max(0, i - 1)] + prof[i] + prof[Math.min(n - 1, i + 1)]) / 3);
 
-    // membrane blank: rolling high quantile. When the bar spacing is known the window
-    // must stay close to it, otherwise neighbouring bars merge into one blob.
+    // membrane blank: rolling high quantile, window tied to the bar spacing
     const stepPx = opt.stepRel ? Math.max(8, Math.round(opt.stepRel * n)) : null;
     const bw = Math.max(21, (((stepPx ? stepPx * 2.2 : n / 6) | 0) | 1)), bh2 = bw >> 1;
     const blank = sm.map((_, i) => quantile(sm.slice(Math.max(0, i - bh2), Math.min(n, i + bh2 + 1)), 0.85));
 
-    // optical density
     const od = sm.map((v, i) => {
       const I = Math.max(1, v), I0 = Math.max(I, blank[i]);
       return Math.log10(I0 / I);
     });
 
-    // noise: MAD of OD away from bands (two passes)
     let noise = 0;
     for (let pass = 0; pass < 2; pass++) {
       const pool = od.filter((v, i) => i > n * opt.edgeFrac && i < n * (1 - opt.edgeFrac) && (pass === 0 || v < 3 * noise));
@@ -2089,7 +2139,6 @@ function analyzeStrips(img, opt) {
     }
     noise = Math.max(noise, 0.003);
 
-    // focus proxy: mean |second derivative| of the raw profile (sharper edges -> higher)
     let focus = 0;
     for (let i = 1; i < n - 1; i++) focus += Math.abs(prof[i - 1] - 2 * prof[i] + prof[i + 1]);
     focus = +(focus / Math.max(1, n - 2)).toFixed(3);
@@ -2097,7 +2146,7 @@ function analyzeStrips(img, opt) {
     const thr = Math.max(opt.snrMin * noise, opt.minOD);
     const edge = Math.round(n * opt.edgeFrac);
     const maxW = stepPx ? Math.round(stepPx * 1.6) : Math.round(n * opt.maxBandFrac);
-    const sep  = stepPx ? Math.round(stepPx * 0.6) : 6;
+    const sep = stepPx ? Math.max(3, Math.round(stepPx * 0.6)) : 6;
     const bands = [];
     let j = edge;
     while (j < n - edge) {
@@ -2105,66 +2154,52 @@ function analyzeStrips(img, opt) {
         let s0 = j, pk = j;
         while (j < n - edge && od[j] > thr * 0.5) {
           if (od[j] > od[pk]) pk = j;
-          // split a run that is wider than one bar at the local minimum
           if (stepPx && (j - s0) > maxW) break;
           j++;
         }
         const wd = j - s0;
-        if (wd >= 3 && wd <= maxW) {
+        if (wd >= 2 && wd <= maxW) {
           let area = 0, mom = 0;
           for (let q = s0; q < j; q++) { area += od[q]; mom += od[q] * q; }
           const centroid = area > 0 ? mom / area : pk;
-          bands.push({
-            pos: +(centroid / n).toFixed(4),
-            od: +od[pk].toFixed(4),
-            area: +area.toFixed(4),
-            width: wd,
-            snr: +(od[pk] / noise).toFixed(1)
-          });
+          bands.push({ pos: +(centroid / n).toFixed(4), od: +od[pk].toFixed(4),
+                       area: +area.toFixed(4), width: wd, snr: +(od[pk] / noise).toFixed(1) });
         }
       } else j++;
     }
-    if (stepPx) {
-      // second pass: pick every local maximum separated by at least one bar spacing
+    {
+      const sp = sep;
       const extra = [];
-      for (let i = edge + 2; i < n - edge - 2; i++) {
+      for (let i = edge + 1; i < n - edge - 1; i++) {
         if (od[i] <= thr) continue;
         let isMax = true;
-        for (let q = Math.max(0, i - sep); q <= Math.min(n - 1, i + sep); q++) if (od[q] > od[i]) { isMax = false; break; }
+        for (let q = Math.max(0, i - sp); q <= Math.min(n - 1, i + sp); q++) if (od[q] > od[i]) { isMax = false; break; }
         if (!isMax) continue;
-        if (bands.some(b => Math.abs(b.pos * n - i) < sep)) continue;
-        if (extra.some(b => Math.abs(b.pos * n - i) < sep)) continue;
+        if (bands.some(b => Math.abs(b.pos * n - i) < sp)) continue;
+        if (extra.some(b => Math.abs(b.pos * n - i) < sp)) continue;
         let a2 = 0;
-        for (let q = Math.max(0, i - (sep >> 1)); q <= Math.min(n - 1, i + (sep >> 1)); q++) a2 += Math.max(0, od[q]);
+        for (let q = Math.max(0, i - (sp >> 1)); q <= Math.min(n - 1, i + (sp >> 1)); q++) a2 += Math.max(0, od[q]);
         extra.push({ pos: +(i / n).toFixed(4), od: +od[i].toFixed(4), area: +a2.toFixed(4),
-                     width: sep, snr: +(od[i] / noise).toFixed(1) });
+                     width: sp, snr: +(od[i] / noise).toFixed(1) });
       }
       bands.push(...extra);
     }
     bands.sort((p, q) => q.area - p.area);
 
     out.push({
-      x: t.rows[a][0], y: t.ys[a], w: medW, h: n,
+      x: o.x, y: o.y, w: t, h: n,                     // w = thickness, h = length (profile)
+      bx: o.x, by: o.y, bw: o.w, bh: o.h, horiz,      // true window box on the canvas
+      rack: rackFound ? { x: X0, y: Y0, w: X1 - X0 + 1, h: Y1 - Y0 + 1 } : null,
       brightness: +(prof.reduce((s2, v) => s2 + v, 0) / n).toFixed(1),
       noise: +noise.toFixed(4), focus, threshold: +thr.toFixed(4),
-      profile: sm, od, bands: bands.slice(0, 10)
+      profile: sm, od, bands: bands.slice(0, 14)
     });
   }
-
-  /* ---- 4. keep same-size cassettes (one rack), ordered left to right ---- */
-  if (out.length > 2) {
-    const ws = out.map(o => o.w).sort((p, q) => p - q);
-    const hs = out.map(o => o.h).sort((p, q) => p - q);
-    const medW = ws[ws.length >> 1], medH = hs[hs.length >> 1];
-    const keep = out.filter(o => Math.abs(o.w - medW) <= 0.5 * medW &&
-                                 o.h >= 0.6 * medH && o.h <= 1.6 * medH);
-    if (keep.length >= 2) { out.length = 0; out.push(...keep); }
-  }
-  out.sort((p, q) => p.x - q.x);
   return out;
 }
 
-const srState = { img:null, strips:[], panels:[], panel:null, repNo:null, comments:"" };
+
+const srState = { img:null, clean:null, strips:[], panels:[], panel:null, repNo:null, comments:"" };
 
 function srStatus(m){ const e=document.getElementById("srStatus"); if(e) e.textContent = m||""; }
 function srVal(id){ return (document.getElementById(id)?.value || "").trim(); }
@@ -2173,7 +2208,9 @@ function srVal(id){ return (document.getElementById(id)?.value || "").trim(); }
 async function srLoadPanels(){
   const {data, error} = await sb.from("lab_strip_panels").select("*").eq("active", true).order("name");
   if(error || !data || !data.length){
-    srStatus("Panel lama soo dejin karin — internet-ka hubi. Dib ayaa loo isku dayayaa…");
+    const cur = (document.getElementById("srStatus")?.textContent || "");
+    if(!/^Sawirka waa diyaar/.test(cur))    // don't wipe "photo ready"
+      srStatus("Panel lama soo dejin karin — internet-ka hubi. Dib ayaa loo isku dayayaa…");
     clearTimeout(srState._panelRetry);
     srState._panelRetry = setTimeout(srLoadPanels, 6000);
     return;
@@ -2306,6 +2343,10 @@ function srRun(){
     const ctx = cv.getContext("2d", {willReadFrequently:true});
     ctx.drawImage(img, 0, 0, cv.width, cv.height);
     const d = ctx.getImageData(0,0,cv.width,cv.height);
+    const clean = document.createElement("canvas");
+    clean.width = cv.width; clean.height = cv.height;
+    clean.getContext("2d").drawImage(cv, 0, 0);
+    srState.clean = clean;                      // crops come from the photo, not the overlay
     const gstep = (srState.panel && srState.panel.curve && srState.panel.curve.grid)
                  ? srState.panel.curve.grid.step_rel : null;
     const found = analyzeStrips({data:d.data, width:cv.width, height:cv.height}, {chan:4, stepRel:gstep});
@@ -2321,11 +2362,17 @@ function srRun(){
     const p = srState.panel, tol = +srVal("srTol");
     ctx.lineWidth = 2; ctx.font = "bold 15px system-ui";
     found.forEach((s,i)=>{
-      ctx.strokeStyle = "#0f766e"; ctx.strokeRect(s.x-2, s.y-2, s.w+4, s.h+4);
-      ctx.fillStyle = "#0f766e"; ctx.fillText(String(i+1), s.x+s.w/2-5, Math.max(14, s.y-8));
-      s.bands.forEach(b=>{ const yy = s.y + b.pos*s.h;
+      const bx = s.bx ?? s.x, by = s.by ?? s.y, bw = s.bw ?? s.w, bh = s.bh ?? s.h;
+      ctx.strokeStyle = "#0f766e"; ctx.strokeRect(bx-2, by-2, bw+4, bh+4);
+      ctx.fillStyle = "#0f766e";
+      if(s.horiz) ctx.fillText(String(i+1), Math.max(12, bx-22), by+bh/2+5);
+      else ctx.fillText(String(i+1), bx+bw/2-5, Math.max(14, by-8));
+      s.bands.forEach(b=>{
         ctx.strokeStyle = (p && Math.abs(b.pos-(p.calibrator_pos||0))<=tol) ? "#0f766e" : "#c62828";
-        ctx.beginPath(); ctx.moveTo(s.x-8, yy); ctx.lineTo(s.x+s.w+8, yy); ctx.stroke(); });
+        ctx.beginPath();
+        if(s.horiz){ const xx = bx + b.pos*bw; ctx.moveTo(xx, by-6); ctx.lineTo(xx, by+bh+6); }
+        else { const yy = by + b.pos*bh; ctx.moveTo(bx-8, yy); ctx.lineTo(bx+bw+8, yy); }
+        ctx.stroke(); });
     });
     srRender();
     const adv = srRetakeAdvice();
@@ -2348,16 +2395,45 @@ function srLearn(){
 }
 
 /* ---------- measurement ---------- */
+function srPitch(s, g){
+  // Measure the bar spacing from the strip itself. The standard bars are evenly
+  // spaced, so a constant pitch that four or more bars sit on is the real spacing
+  // in THIS photo — it does not depend on how much of the window was detected.
+  const pos = s.bands.map(b=>b.pos).sort((a,b)=>a-b);
+  if(pos.length < 4) return null;
+  const lo = g.step_rel*0.70, hi = g.step_rel*1.45;
+  let best = null;
+  for(let i=0;i<pos.length;i++){
+    for(let j=i+1;j<pos.length;j++){
+      const d = pos[j]-pos[i];
+      if(d < lo || d > hi) continue;
+      let hits = 0, err = 0;
+      for(let k=0;k<=g.slots;k++){
+        const q = pos[i] + k*d;
+        if(q > 1) break;
+        let m = null;
+        pos.forEach(p2=>{ if(m===null || Math.abs(p2-q) < Math.abs(m-q)) m = p2; });
+        if(m!==null && Math.abs(m-q) <= d*0.30){ hits++; err += Math.abs(m-q); }
+      }
+      if(hits >= 4 && (!best || hits > best.hits || (hits===best.hits && err < best.err)))
+        best = { start:+pos[i].toFixed(4), step:+d.toFixed(4), hits, err:+err.toFixed(4) };
+    }
+  }
+  return best;
+}
 function srGrid(s){
   // Lay the Biocheck slot grid using the alignment marker (the strongest, widest band
   // near one end of the membrane). Handles a strip laid either way round.
   const p = srState.panel, g = (p && p.curve && p.curve.grid) || null;
   if(!g || !s.bands.length) return null;
-  const span = g.step_rel * g.slots;              // bars occupy this much of the strip
+  const meas = srPitch(s, g);
+  const stepUse = (meas && Math.abs(meas.step - g.step_rel) <= 0.35*g.step_rel) ? meas.step : g.step_rel;
+  const tolUse = Math.max(g.tol_rel, stepUse*0.33);
+  const span = stepUse * g.slots;                 // bars occupy this much of the strip
   const strongest = s.bands.reduce((a,b)=> b.area > a.area ? b : a);
   const tryEnd = (flip) => {
     const pos = b => flip ? (1 - b.pos) : b.pos;
-    const head = s.bands.filter(b => pos(b) < g.marker_rel + 3*g.step_rel);
+    const head = s.bands.filter(b => pos(b) < g.marker_rel + 3*stepUse);
     if(!head.length) return null;
     const marker = head.reduce((a,b)=> b.area > a.area ? b : a);
     if(pos(marker) + span > 0.99) return null;
@@ -2365,11 +2441,12 @@ function srGrid(s){
     const score = marker.area / (strongest.area || 1);
     const slots = [];
     for(let k=1; k<=g.slots; k++){
-      const q = pos(marker) + k*g.step_rel;
+      const q = pos(marker) + k*stepUse;
       slots.push(+(flip ? (1-q) : q).toFixed(4));
     }
-    return { marker: +pos(marker).toFixed(4), flipped: flip, step: g.step_rel,
-             tol: g.tol_rel, slots, score: +score.toFixed(2) };
+    return { marker: +pos(marker).toFixed(4), flipped: flip, step: +stepUse.toFixed(4),
+             measured: stepUse !== g.step_rel, bars: meas? meas.hits : 0,
+             tol: +tolUse.toFixed(4), slots, score: +score.toFixed(2) };
   };
   const a = tryEnd(false), b = tryEnd(true);
   if(a && b) return (b.score > a.score * 1.2) ? b : a;
@@ -2524,37 +2601,61 @@ function srSpark(s){
 }
 function srLabelCrop(s){
   try{
-    const src = document.getElementById("srCanvas");
+    const src = srState.clean || document.getElementById("srCanvas");
     const sctx = src.getContext("2d", {willReadFrequently:true});
-    const pad = Math.round(s.w*0.6);
-    const x = Math.max(0, s.x - pad), w = Math.min(src.width - x, s.w + pad*2);
-    const yTop = Math.min(src.height-2, s.y + Math.round(s.h*0.95));
-    const yBot = Math.min(src.height, s.y + Math.round(s.h*2.0));
-    const bh = yBot - yTop;
-    if(w < 8 || bh < 8) return "";
-    // keep only the cassette body (green) so the grey background is cut away
-    const d = sctx.getImageData(x, yTop, w, bh).data;
-    let x0=w, x1=0, y0=bh, y1=0, found=false;
-    for(let yy=0; yy<bh; yy++){
+    const bx = s.bx ?? s.x, by = s.by ?? s.y, bw = s.bw ?? s.w, bh = s.bh ?? s.h;
+    const horiz = !!s.horiz;
+    // the handwritten ID sits on the cassette body beside the window:
+    //   rack laid across the photo -> left of the window;  rack upright -> below it
+    let x, y, w, h;
+    if(horiz){
+      const pad = Math.round(bw*0.95);
+      x = Math.max(0, bx - pad);
+      w = Math.min(src.width - x, (bx - x) + Math.round(bw*0.12));
+      y = Math.max(0, by - Math.round(bh*0.9));
+      h = Math.min(src.height - y, Math.round(bh*2.8));
+    }else{
+      const pad = Math.round(bw*0.6);
+      x = Math.max(0, bx - pad);
+      w = Math.min(src.width - x, bw + pad*2);
+      y = Math.min(src.height-2, by + Math.round(bh*0.95));
+      h = Math.min(src.height - y, Math.round(bh*1.05));
+    }
+    if(w < 8 || h < 8) return "";
+    // keep only the cassette body (green) so the background is cut away
+    const d = sctx.getImageData(x, y, w, h).data;
+    let x0=w, x1=0, y0=h, y1=0, found=false;
+    for(let yy=0; yy<h; yy++){
       for(let xx=0; xx<w; xx++){
-        const i=(yy*w+xx)*4, R=d[i], G=d[i+1], B=d[i+2];
-        if(G>R+20 && G>B+30 && G>80){
+        const i2=(yy*w+xx)*4, R=d[i2], G=d[i2+1], B=d[i2+2];
+        if(G>R+12 && G>B+18 && G>70){
           found=true;
           if(xx<x0)x0=xx; if(xx>x1)x1=xx; if(yy<y0)y0=yy; if(yy>y1)y1=yy;
         }
       }
     }
-    let cx=x, cy=yTop, cw=w, ch=bh;
+    let cx=x, cy=y, cw=w, ch=h;
     if(found && (x1-x0)>6 && (y1-y0)>6){
       const m = 4;
-      cx = x + Math.max(0, x0-m); cy = yTop + Math.max(0, y0-m);
-      cw = Math.min(w-(x0-m<0?0:x0-m), (x1-x0)+2*m);
-      ch = Math.min(bh-(y0-m<0?0:y0-m), (y1-y0)+2*m);
+      const sx = Math.max(0, x0-m), sy = Math.max(0, y0-m);
+      cx = x + sx; cy = y + sy;
+      cw = Math.min(w - sx, (x1-x0) + 2*m);
+      ch = Math.min(h - sy, (y1-y0) + 2*m);
     }
     const c = document.createElement("canvas");
     c.width = cw; c.height = ch;
     c.getContext("2d").drawImage(src, cx, cy, cw, ch, 0, 0, cw, ch);
     const flip = (s._rot === 180);
+    if(horiz){
+      // writing already reads left-to-right
+      if(!flip) return c.toDataURL("image/jpeg", 0.85);
+      const r = document.createElement("canvas");
+      r.width = cw; r.height = ch;
+      const rc = r.getContext("2d");
+      rc.translate(cw/2, ch/2); rc.rotate(Math.PI);
+      rc.drawImage(c, -cw/2, -ch/2);
+      return r.toDataURL("image/jpeg", 0.85);
+    }
     const r = document.createElement("canvas");
     r.width = c.height; r.height = c.width;
     const rc = r.getContext("2d");
@@ -2639,7 +2740,7 @@ function srRender(){
       ${srSpark(s)}
       <div class="sr-q">Iftiin ${s.brightness} · noise ${s.noise} · focus ${s.focus} · bands ${s.bands.length}</div>
       <div class="sr-curve ${m.std.valid? "ok":"bad"}">
-        ${m.std.grid? `Grid: marker ${m.std.grid.marker.toFixed(3)}${m.std.grid.flipped? " (rogan)":""} · step ${m.std.grid.step} · ${m.std.grid.slots.length} slot<br>`
+        ${m.std.grid? `Grid: marker ${m.std.grid.marker.toFixed(3)}${m.std.grid.flipped? " (rogan)":""} · step ${m.std.grid.step}${m.std.grid.measured? " (la cabbiray, "+m.std.grid.bars+" xariiq)":""} · ${m.std.grid.slots.length} slot<br>`
                      : `Grid: marker lama helin — xariiqyadu ma muuqdaan<br>`}
         Standard curve: ${m.std.valid
           ? `shaqaynaysa · ${m.std.usable.length}/${(p.standards||[]).length} standard · R² ${m.std.curve.r2}`
