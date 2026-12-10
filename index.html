@@ -373,7 +373,15 @@ table.data-table tr:hover td{background:#FAFAFC;}
   border:1px solid var(--border); border-radius:999px; padding:3px 12px;}
 .chat-compose{display:flex; gap:10px; padding:12px; border-top:1px solid var(--border); background:var(--surface);}
 .chat-compose textarea{resize:none;}
-.chat-compose .btn{align-self:stretch; padding:0 18px;}
+.chat-compose .btn{align-self:stretch; padding:0 16px;}
+.chat-img{display:block; max-width:260px; max-height:260px; border-radius:9px; margin-top:7px;}
+.chat-file{display:flex; align-items:center; gap:8px; margin-top:7px; padding:8px 10px; border-radius:9px;
+  background:rgba(0,0,0,.07); color:inherit; text-decoration:none; font-size:12.5px;}
+.chat-file small{opacity:.7;}
+.chat-mine .chat-file{background:rgba(255,255,255,.2);}
+.chat-pending{padding:8px 14px; font-size:12px; color:var(--text-muted); background:var(--bg);
+  border-top:1px solid var(--border); display:flex; align-items:center; gap:8px;}
+.chat-x{margin-left:auto; background:none; border:none; font-size:17px; cursor:pointer; color:var(--text-muted);}
 .chat-msg{position:relative;}
 .chat-tools{position:absolute; top:4px; right:6px; display:none; gap:2px;}
 .chat-msg:hover .chat-tools, .chat-msg:focus-within .chat-tools{display:flex;}
@@ -829,9 +837,12 @@ table.data-table tr:hover td{background:#FAFAFC;}
       <div class="card chat-wrap">
         <div id="chatBody" class="chat-body"><div class="empty-state">Waa la soo dejinayaa…</div></div>
         <div class="chat-compose">
+          <input type="file" id="chatFile" style="display:none" onchange="chatPick(this)">
+          <button class="btn btn-outline" id="chatClip" title="Fayl ku dar" onclick="document.getElementById('chatFile').click()"><i class="bi bi-paperclip"></i></button>
           <textarea id="chatInput" class="input" rows="2" placeholder="Qor fariin…" onkeydown="chatKey(event)"></textarea>
           <button class="btn btn-teal" id="chatSend" onclick="chatSend()"><i class="bi bi-send"></i></button>
         </div>
+        <div id="chatPending" class="chat-pending" style="display:none"></div>
       </div>
     </section>
 
@@ -2605,7 +2616,7 @@ async function srSave(){
 /* =========================================================
    LAB CHAT — fariimo nidaamka gudihiisa
 ========================================================= */
-const chatState = { msgs: [], timer: null, lastSeen: 0, loading: false };
+const chatState = { msgs: [], timer: null, lastSeen: 0, loading: false, file: null };
 
 function chatSeenKey(){ return "cslab_chat_seen_" + (state.session?.username || "x"); }
 function chatGetSeen(){ try{ return +localStorage.getItem(chatSeenKey()) || 0; }catch(e){ return 0; } }
@@ -2648,8 +2659,18 @@ function chatRender(scroll){
           <button title="Beddel" onclick="chatEdit('${m.id}')"><i class="bi bi-pencil"></i></button>
           <button title="Tirtir" onclick="chatDelete('${m.id}')"><i class="bi bi-trash"></i></button>
         </span>` : "";
+      let att = "";
+      if(!gone && m.file_url){
+        const img = (m.file_type||"").startsWith("image/");
+        att = img
+          ? `<a href="${m.file_url}" target="_blank" rel="noopener"><img class="chat-img" src="${m.file_url}" alt="${escapeHtml(m.file_name||"")}"></a>`
+          : `<a class="chat-file" href="${m.file_url}" target="_blank" rel="noopener">
+               <i class="bi bi-file-earmark-arrow-down"></i>
+               <span>${escapeHtml(m.file_name||"fayl")}</span>
+               <small>${m.file_size? Math.round(m.file_size/1024)+" KB" : ""}</small></a>`;
+      }
       const body = gone ? `<i class="chat-gone">Fariintan waa la tirtiray</i>`
-                        : escapeHtml(m.body).replace(/\n/g,"<br>");
+                        : (escapeHtml(m.body||"").replace(/\n/g,"<br>") + att);
       return head + `<div class="chat-msg ${mine? "chat-mine":"chat-theirs"}${gone? " chat-del":""}">
         ${mine? "" : `<span class="who">${escapeHtml(m.sender_name)}${m.sender_role? " · "+escapeHtml(m.sender_role):""}</span>`}
         ${body}
@@ -2686,18 +2707,40 @@ async function chatDelete(id){
   await chatLoad(false);
 }
 
+function chatPick(input){
+  const f = input.files && input.files[0];
+  chatState.file = f || null;
+  const box = document.getElementById("chatPending");
+  if(!f){ box.style.display="none"; box.innerHTML=""; return; }
+  box.style.display = "";
+  box.innerHTML = `<i class="bi bi-paperclip"></i> ${escapeHtml(f.name)} · ${Math.round(f.size/1024)} KB
+    <button class="chat-x" onclick="chatPick({files:null}); document.getElementById('chatFile').value='';">&times;</button>`;
+}
 async function chatSend(){
   const el = document.getElementById("chatInput");
   const body = (el.value || "").trim();
-  if(!body) return;
+  const file = chatState.file;
+  if(!body && !file) return;
   const btn = document.getElementById("chatSend"); btn.disabled = true;
   const row = { id: genId("MSG"), body,
     sender_name: state.session.doctor_name || state.session.username,
     sender_role: state.session.role };
+  if(file){
+    if(file.size > 25*1024*1024){ Swal.fire({icon:"warning", title:"Faylku waa weyn yahay", text:"Ugu badnaan 25 MB."}); btn.disabled=false; return; }
+    const path = `chat/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`;
+    const {error:upErr} = await sb.storage.from(PDF_BUCKET).upload(path, file, {contentType:file.type||"application/octet-stream", upsert:false});
+    if(upErr){ Swal.fire({icon:"error", title:"Faylka lama dirin", text:upErr.message}); btn.disabled=false; return; }
+    const {data:pub} = sb.storage.from(PDF_BUCKET).getPublicUrl(path);
+    row.file_url = pub.publicUrl; row.file_name = file.name;
+    row.file_type = file.type || ""; row.file_size = file.size; row.file_path = path;
+  }
   const {error} = await sb.from("lab_chat_messages").insert(row);
   btn.disabled = false;
   if(error){ Swal.fire({icon:"error", title:"Fariinta lama dirin", text:error.message}); return; }
   el.value = "";
+  chatState.file = null;
+  const fi = document.getElementById("chatFile"); if(fi) fi.value = "";
+  const pb = document.getElementById("chatPending"); if(pb){ pb.style.display="none"; pb.innerHTML=""; }
   await chatLoad(true);
 }
 function chatKey(e){ if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); chatSend(); } }
