@@ -329,31 +329,36 @@ table.data-table tr:hover td{background:#FAFAFC;}
 .sr-bm summary{cursor:pointer; color:var(--text-muted);}
 .sr-det{display:block; color:var(--text-muted); font-size:10.8px; margin-top:2px;}
 .sr-warnbox{margin-top:8px; background:#fff7e6; border:1px solid #f0d08a; color:#7a5406; border-radius:8px; padding:8px 10px; font-size:12px; line-height:1.45;}
-.sr-page{padding:22px 26px; background:#fff; color:#111; border-bottom:14px solid #eef1f4;}
-.sr-phead{display:flex; justify-content:space-between; align-items:flex-start; gap:18px;}
-.sr-paddr{font-size:11.5px; line-height:1.55; letter-spacing:.2px;}
-.sr-paddr div:first-child{font-weight:700;}
-.sr-pbrand{display:flex; align-items:center; gap:10px; text-align:right;}
-.sr-plogo{width:52px; height:52px; object-fit:contain;}
-.sr-pdoc{font-size:12.5px; font-weight:800; letter-spacing:1.4px; color:#0f766e;}
-.sr-psub{font-size:10.5px; color:#555;}
-.sr-pfields{display:grid; grid-template-columns:1fr 1fr; gap:3px 22px; margin:18px 0 12px; font-size:11.8px;}
-.sr-pfields b{display:inline-block; min-width:92px; color:#333; font-weight:600;}
-.sr-ptbl, .sr-pleg{width:100%; border-collapse:collapse; font-size:11.3px;}
-.sr-ptbl th, .sr-ptbl td{border:1px solid #999; padding:4px 6px; vertical-align:middle;}
-.sr-ptbl th{background:#fff; font-weight:600; font-size:10.5px;}
-.sr-ptbl td.c, .sr-ptbl th.c{text-align:center;}
-.sr-ptbl td.bar{padding:3px 4px; width:40%;}
-.sr-ptbl .tk{display:inline-block; min-width:34px; font-weight:400; color:#666;}
-.sr-pleg{margin-top:9px; font-size:10.3px;}
-.sr-pleg th, .sr-pleg td{border:1px solid #999; padding:3px 6px;}
-.sr-pleg th{font-weight:600;}
-.sr-pcom{border:1px solid #999; margin-top:12px; min-height:120px;}
-.sr-pcom-t{padding:6px 8px 0; font-size:12px;}
-.sr-pcom-body{padding:4px 8px 8px; font-size:12px; line-height:1.55; min-height:70px; outline:none;}
-.sr-pinv{margin-top:8px; font-size:11px; font-weight:700; color:#b3261e;}
-.sr-psign{display:flex; justify-content:space-between; margin-top:26px; font-size:11.5px; flex-wrap:wrap; gap:12px;}
-.sr-sline{border-top:1px solid #333; width:190px; margin-bottom:4px;}
+.sr-page{width:816px; min-height:1056px; position:relative; background:#fff; color:#000; margin:0 auto;
+  font-family:Arial,"Liberation Sans",Helvetica,sans-serif; border-bottom:14px solid #eef1f4;}
+.pc-addr{position:absolute; left:86px; top:44px; font-size:13.6px; line-height:1.42;}
+.pc-brand{position:absolute; right:58px; top:30px; text-align:right;}
+.pc-brand img{height:60px; display:block; margin-left:auto;}
+.pc-sub{position:absolute; left:498px; top:112px; font-size:12.6px; line-height:1.42;}
+.pc-fields{position:absolute; left:78px; top:200px; width:680px; font-size:13.3px; line-height:1.38;}
+.pc-fields table{border-collapse:collapse; width:100%;}
+.pc-fields td{padding:0; vertical-align:top; white-space:nowrap;}
+.pc-l1{width:138px;} .pc-v1{width:208px;} .pc-l2{width:142px;}
+.pc-small{position:absolute; left:78px; top:272px; font-size:9.2px; width:680px;}
+.pc-tbl{position:absolute; left:76px; top:292px; width:681px; border-collapse:collapse; font-size:13.4px;}
+.pc-tbl th,.pc-tbl td{border:1px solid #000; padding:2px 6px; height:17px;}
+.pc-tbl .ag{text-align:left; padding-left:10px;}
+.pc-tbl .rg{background:#d4d4d4; text-align:center;}
+.pc-tbl .vl{text-align:right; padding-right:14px;}
+.pc-tbl .hd{text-align:center; font-weight:400;}
+.pc-tbl .unit{text-align:right; padding-right:4px;}
+.pc-tbl .ticks{font-size:9.4px; position:relative; padding:0; vertical-align:bottom;}
+.pc-tbl .ticks i{font-style:normal; position:absolute; bottom:1px;}
+.pc-bar{position:relative; height:17px;}
+.pc-bar u{position:absolute; left:0; top:2px; height:11px; background:#c9b6c6; border:1px solid #7d6378; text-decoration:none;}
+.pc-leg{position:absolute; left:76px; top:402px; width:681px; font-size:9.3px; border-collapse:collapse;}
+.pc-leg td,.pc-leg th{border:1px solid #000; padding:1px 4px; height:13px;}
+.pc-leg .c{text-align:center;}
+.pc-leg .hd{background:#d4d4d4; font-weight:400;}
+.pc-com{position:absolute; left:76px; top:477px; width:681px; min-height:290px; border:1px solid #000;}
+.pc-com b{display:block; font-size:19px; font-weight:400; padding:4px 8px;}
+.pc-com .sr-pcom-body{padding:0 10px 10px; font-size:12.5px; line-height:1.5; outline:none; min-height:60px;}
+.pc-flag{position:absolute; left:76px; top:790px; width:681px; font-size:11px; font-weight:700; color:#b3261e;}
 @media print{
   body *{visibility:hidden !important;}
   #srReports, #srReports *{visibility:visible !important;}
@@ -2614,54 +2619,75 @@ function srBar(panel, v){
 }
 function srReportPage(s, i){
   const p = srState.panel, m = s._m || srMeasure(s);
-  const hdr = (p.header_lines||[]).map(l=>`<div>${escapeHtml(l)}</div>`).join("");
-  const ticks = (p.ranges||[]).map(r=>r.max).filter(x=>x!==null&&x!==undefined);
   const now = new Date();
+  const esc = escapeHtml;
+  const hdr = (p.header_lines||[]).map(l=>esc(l)).join("<br>");
+  const unit = esc(p.unit || "kU/l");
+  const unitLbl = (p.name||"").indexOf("IgA") >= 0 ? `IgA [${unit}]` : `IgG [${unit}]`;
+  const rs = (p.ranges||[]);
+  // ticks: the boundary of each class, as on the original form
+  const ticks = rs.map(r=>r.max).filter(x=>x!==null&&x!==undefined);
+  const top = ticks.length? Math.max(100, ticks[ticks.length-1]) : 100;
+  const barW = v => (v===null||v<=0) ? 0 : Math.max(2, Math.min(100, (Math.log10(1+v)/Math.log10(1+top))*100));
   const rows = m.items.map(it=>`<tr>
-      <td>${escapeHtml(it.name)}</td>
-      <td class="c">${it.range===null||it.range===undefined? "—" : it.range}</td>
-      <td class="c">${it.value===null? "—" : it.value.toFixed(2)}</td>
-      <td class="bar">${it.value===null? "" : srBar(p, it.value)}</td></tr>`).join("");
-  const legend = (p.ranges||[]).map(r=>`<tr><td class="c">${r.r}</td>
-      <td>${r.max===null||r.max===undefined? "&ge; "+r.min : (r.min? r.min+" – <"+r.max : "&lt; "+r.max)}</td>
-      <td>${escapeHtml(r.label)}</td></tr>`).join("");
+      <td class="ag">${esc(it.name)}</td>
+      <td class="rg">${it.range===null||it.range===undefined? "" : it.range}</td>
+      <td class="vl">${it.value===null? "&mdash;" : (p.lld && it.value<=p.lld ? "&lt;"+p.lld.toFixed(2) : it.value.toFixed(2))}</td>
+      <td class="pc-bar">${it.value!==null && barW(it.value)>0? `<u style="width:${Math.min(100,barW(it.value)*4).toFixed(0)}%"></u>`:""}</td>
+      <td class="pc-bar"></td><td class="pc-bar"></td><td class="pc-bar"></td></tr>`).join("");
+  const half = Math.ceil(rs.length/2);
+  let leg = "";
+  for(let k=0;k<half;k++){
+    const L = rs[k], R = rs[k+half];
+    const cell = r => r ? [`<td class="c">${r.r}</td>`,
+        `<td class="c">${r.max===null||r.max===undefined? "&gt;= "+r.min : (r.min? r.min.toFixed(2)+" - <"+r.max.toFixed(2) : "<"+r.max.toFixed(2))}</td>`,
+        `<td>${esc(r.label)}</td>`].join("") : `<td></td><td></td><td></td>`;
+    leg += `<tr>${cell(L)}${cell(R)}</tr>`;
+  }
   let flag = "";
-  if(m.invalid) flag = `<div class="sr-pinv">INVALID — standard curve-ka kaasitka lama xaqiijin karin. Natiijo lama bixin karo.</div>`;
-  else if(!m.complete) flag = `<div class="sr-pinv">Qiimayaal maqan — warqaddan lama buuxin karo ilaa dhammaan antigen-nada la galiyo.</div>`;
-  else if(m.uncertain && !s._confirmed) flag = `<div class="sr-pinv">Tayada akhriska lama hubo (${escapeHtml(m.issues.join(", "))}) — xaqiijin gacan ah ayaa loo baahan yahay.</div>`;
+  if(m.invalid) flag = "INVALID — standard curve-ka lama xaqiijin karin. Natiijo lama bixin karo.";
+  else if(!m.complete) flag = "Qiimayaal maqan — warqaddan lama buuxin karo.";
+  else if(m.uncertain && !s._confirmed) flag = "Tayada akhriska lama hubo (" + esc(m.issues.join(", ")) + ") — xaqiijin gacan ah loo baahan yahay.";
+  const logo = document.querySelector('.login-logo img');
   return `<div class="sr-page" id="srPage${i}">
-    <div class="sr-phead">
-      <div class="sr-paddr">${hdr}</div>
-      <div class="sr-pbrand">
-        <img class="sr-plogo" src="${document.querySelector('.login-logo img')?.src || ''}" alt="">
-        <div><div class="sr-pdoc">LABORATORY REPORT</div>
-             <div class="sr-psub">Quantitative Multiparameter Assay</div></div>
-      </div>
-    </div>
-    <div class="sr-pfields">
-      <div><b>Name:</b> ${escapeHtml(s._name || "—")}</div>
-      <div><b>Test:</b> ${escapeHtml(p.category? p.category+" / " : "")}${escapeHtml(p.name)}</div>
-      <div><b>ID or d.o.b.:</b> ${escapeHtml(s._id || "—")}</div>
-      <div><b>Date of Order:</b> ${escapeHtml(srVal("srOrderDate") || "—")}</div>
-      <div><b>Sample No:</b> ${escapeHtml(s._sample || "—")}</div>
-      <div><b>Print Date:</b> ${now.toLocaleDateString("en-GB")}</div>
-      <div><b>Specimen:</b> ${escapeHtml(srVal("srSpec") || "—")}</div>
-      <div><b>Referred by:</b> ${escapeHtml(srVal("srRef") || "—")}</div>
-    </div>
-    <table class="sr-ptbl">
-      <thead><tr><th style="width:34%">Antigens</th><th style="width:9%">Range</th>
-        <th style="width:14%">${escapeHtml(p.unit||"")}</th>
-        <th>${ticks.map(t=>`<span class="tk">${t}</span>`).join("")}</th></tr></thead>
+    <div class="pc-addr">${hdr}</div>
+    <div class="pc-brand">${logo? `<img src="${logo.src}" alt="">`:""}</div>
+    <div class="pc-sub">Quantitative Multiparameter Assay<br>Baxnaano Hospital Laboratory</div>
+    <div class="pc-fields"><table>
+      <tr><td class="pc-l1">Name:</td><td class="pc-v1">${esc(s._name||"")}</td>
+          <td class="pc-l2">Test (Autoimmune):</td><td>${esc(p.name||"")}</td></tr>
+      <tr><td>First Name:</td><td></td><td>Order #: / Origin:</td><td>/</td></tr>
+      <tr><td>ID or d.o.b.:</td><td>${esc(s._id||"")}</td>
+          <td>Date of Order:</td><td>${(()=>{const d=srVal("srOrderDate"); if(!d) return ""; const [y,m2,dd]=d.split("-"); return `${+m2}/${+dd}/${y}`;})()}</td></tr>
+      <tr><td>Sample No:</td><td>${esc(s._sample||"")}</td>
+          <td>Print Date:</td><td>${(now.getMonth()+1)+"/"+now.getDate()+"/"+now.getFullYear()}</td></tr>
+    </table></div>
+    <div class="pc-small">Scan of ${(now.getMonth()+1)+"/"+now.getDate()+"/"+now.getFullYear()} , camera${srState.repNo? " · "+esc(srState.repNo):""}
+      <span style="margin-left:264px">${esc(p.id||"")}${m.std.curve? " · curve R² "+m.std.curve.r2 : ""}</span></div>
+    <table class="pc-tbl">
+      <colgroup><col style="width:32.24%"><col style="width:6.77%"><col style="width:10.90%">
+        <col style="width:8.46%"><col style="width:14.76%"><col style="width:6.95%"><col style="width:19.92%"></colgroup>
+      <tr><td class="ag" rowspan="2" style="height:36px; font-size:14px;">Antigens</td>
+        <td class="hd" colspan="2" style="text-align:left; padding-left:8px;">Range</td>
+        <td class="hd">1</td><td class="hd">2</td><td class="hd">3</td><td class="hd">4</td></tr>
+      <tr><td style="border-top:none; border-right:none;"></td>
+        <td class="unit">${unitLbl}</td>
+        <td class="ticks"><i style="left:2px">${ticks[0]??""}</i></td>
+        <td class="ticks"><i style="left:2px">${ticks[1]??""}</i></td>
+        <td class="ticks"><i style="left:2px">${ticks[2]??""}</i></td>
+        <td class="ticks"><i style="left:2px">${ticks[3]??""}</i><i style="right:2px">${top}</i></td></tr>
       <tbody>${rows}</tbody>
     </table>
-    <table class="sr-pleg"><thead><tr><th>Range</th><th>Conc. ${escapeHtml(p.unit||"")}</th><th>Explanation</th></tr></thead>
-      <tbody>${legend}</tbody></table>
-    <div class="sr-pcom"><div class="sr-pcom-t">Comments:</div>
-      <div class="sr-pcom-body" contenteditable="true" oninput="this.dataset.touched=1"
-           >${escapeHtml(srState.comments || "")}</div></div>
-    ${flag}
-    <div class="sr-psign"><div><div class="sr-sline"></div>Lab Technologist</div>
-      <div><div class="sr-sline"></div>Dr. Harith Abdulkadir Sheikh Mohamud</div></div>
+    <table class="pc-leg">
+      <colgroup><col style="width:9.21%"><col style="width:12.69%"><col style="width:28.0%">
+        <col style="width:9.21%"><col style="width:12.69%"><col style="width:28.2%"></colgroup>
+      <tr><th class="hd c">Range</th><th class="hd c">Conc. ${unitLbl.replace(" [","] [").split("] ")[0]} [${unit}]</th><th class="hd">Explanation</th>
+          <th class="hd c">Range</th><th class="hd c">Conc. ${unitLbl.split(" [")[0]} [${unit}]</th><th class="hd">Explanation</th></tr>
+      <tbody>${leg}</tbody>
+    </table>
+    <div class="pc-com"><b>Comments:</b>
+      <div class="sr-pcom-body" contenteditable="true" oninput="this.dataset.touched=1">${esc(srState.comments||"")}</div></div>
+    ${flag? `<div class="pc-flag">${flag}</div>`:""}
   </div>`;
 }
 function srReport(){
