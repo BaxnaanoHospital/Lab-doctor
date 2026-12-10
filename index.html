@@ -742,7 +742,10 @@ table.data-table tr:hover td{background:#FAFAFC;}
           </div>
         </div>
         <div class="sr-hint">Strip kasta waa qof. Marka la akhriyo, mid walba magaciisa iyo ID-giisa ku qor — warqad gooni ah ayuu helayaa.</div>
-        <div id="srStatus" class="sr-hint"></div>
+        <div class="sr-row" style="margin-top:10px; align-items:center;">
+          <button class="btn btn-outline btn-sm" onclick="srRotateAll()"><i class="bi bi-arrow-repeat"></i> Rogo summadaha dhammaan</button>
+          <span id="srStatus" class="sr-hint" style="margin:0;"></span>
+        </div>
       </div>
 
       <details class="card" id="srCal" style="padding:12px 16px; margin-bottom:14px;">
@@ -2143,14 +2146,35 @@ function srSpark(s){
 function srLabelCrop(s){
   try{
     const src = document.getElementById("srCanvas");
-    const pad = Math.round(s.w*0.35);
+    const sctx = src.getContext("2d", {willReadFrequently:true});
+    const pad = Math.round(s.w*0.6);
     const x = Math.max(0, s.x - pad), w = Math.min(src.width - x, s.w + pad*2);
     const yTop = Math.min(src.height-2, s.y + Math.round(s.h*0.95));
     const yBot = Math.min(src.height, s.y + Math.round(s.h*2.0));
+    const bh = yBot - yTop;
+    if(w < 8 || bh < 8) return "";
+    // keep only the cassette body (green) so the grey background is cut away
+    const d = sctx.getImageData(x, yTop, w, bh).data;
+    let x0=w, x1=0, y0=bh, y1=0, found=false;
+    for(let yy=0; yy<bh; yy++){
+      for(let xx=0; xx<w; xx++){
+        const i=(yy*w+xx)*4, R=d[i], G=d[i+1], B=d[i+2];
+        if(G>R+20 && G>B+30 && G>80){
+          found=true;
+          if(xx<x0)x0=xx; if(xx>x1)x1=xx; if(yy<y0)y0=yy; if(yy>y1)y1=yy;
+        }
+      }
+    }
+    let cx=x, cy=yTop, cw=w, ch=bh;
+    if(found && (x1-x0)>6 && (y1-y0)>6){
+      const m = 4;
+      cx = x + Math.max(0, x0-m); cy = yTop + Math.max(0, y0-m);
+      cw = Math.min(w-(x0-m<0?0:x0-m), (x1-x0)+2*m);
+      ch = Math.min(bh-(y0-m<0?0:y0-m), (y1-y0)+2*m);
+    }
     const c = document.createElement("canvas");
-    c.width = w; c.height = (yBot - yTop);
-    c.getContext("2d").drawImage(src, x, yTop, w, yBot-yTop, 0, 0, w, yBot-yTop);
-    // rotate 90° so the handwriting reads upright
+    c.width = cw; c.height = ch;
+    c.getContext("2d").drawImage(src, cx, cy, cw, ch, 0, 0, cw, ch);
     const flip = (s._rot === 180);
     const r = document.createElement("canvas");
     r.width = c.height; r.height = c.width;
@@ -2158,8 +2182,17 @@ function srLabelCrop(s){
     rc.translate(r.width/2, r.height/2);
     rc.rotate(flip ? -Math.PI/2 : Math.PI/2);
     rc.drawImage(c, -c.width/2, -c.height/2);
-    return r.toDataURL("image/jpeg", 0.8);
+    return r.toDataURL("image/jpeg", 0.85);
   }catch(e){ return ""; }
+}
+function srRotateAll(){
+  if(!srState.strips.length) return;
+  srState.strips.forEach((s,i)=>{
+    s._rot = (s._rot === 180) ? 0 : 180;
+    s._crop = srLabelCrop(s);
+    const img = document.getElementById("srCrop"+i);
+    if(img) img.src = s._crop;
+  });
 }
 function srRotate(i){
   const s = srState.strips[i];
