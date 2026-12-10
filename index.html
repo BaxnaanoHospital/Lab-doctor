@@ -359,6 +359,21 @@ table.data-table tr:hover td{background:#FAFAFC;}
   .sr-actions{display:none !important;}
 }
 }
+/* ===== Lab chat ===== */
+.chat-dot{display:inline-block; min-width:18px; height:18px; line-height:18px; padding:0 5px; border-radius:999px;
+  background:#e5484d; color:#fff; font-size:11px; font-weight:800; text-align:center; margin-left:8px;}
+.chat-wrap{display:flex; flex-direction:column; height:calc(100vh - 230px); min-height:360px; padding:0; overflow:hidden;}
+.chat-body{flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:10px; background:var(--bg);}
+.chat-msg{max-width:78%; padding:9px 12px; border-radius:12px; font-size:13.5px; line-height:1.5; word-break:break-word;}
+.chat-msg .who{display:block; font-size:11px; font-weight:700; opacity:.75; margin-bottom:3px;}
+.chat-msg .when{display:block; font-size:10.5px; opacity:.6; margin-top:4px; text-align:right;}
+.chat-mine{align-self:flex-end; background:var(--primary); color:#fff; border-bottom-right-radius:4px;}
+.chat-theirs{align-self:flex-start; background:var(--surface); border:1px solid var(--border); border-bottom-left-radius:4px;}
+.chat-day{align-self:center; font-size:11px; color:var(--text-muted); background:var(--surface);
+  border:1px solid var(--border); border-radius:999px; padding:3px 12px;}
+.chat-compose{display:flex; gap:10px; padding:12px; border-top:1px solid var(--border); background:var(--surface);}
+.chat-compose textarea{resize:none;}
+.chat-compose .btn{align-self:stretch; padding:0 18px;}
 </style>
 </head>
 <body>
@@ -436,6 +451,9 @@ table.data-table tr:hover td{background:#FAFAFC;}
       <button class="nav-item" data-view="users"><i class="bi bi-person-badge-fill"></i> Users &amp; Roles</button>
       <button class="nav-item" data-view="auditLog"><i class="bi bi-shield-lock-fill"></i> Audit Log</button>
     </div>
+    <div class="nav-section-label">Fariimo</div>
+    <button class="nav-item" data-view="labChat"><i class="bi bi-chat-dots-fill"></i> Chat
+      <span class="chat-dot" id="chatDot" style="display:none"></span></button>
     <div class="nav-section-label">Support</div>
     <button class="nav-item" id="sideHelpBtn"><i class="bi bi-life-preserver"></i> Help &amp; Guide</button>
   </nav>
@@ -790,6 +808,24 @@ table.data-table tr:hover td{background:#FAFAFC;}
       </div>
     </section>
 
+    <!-- ===== LAB CHAT ===== -->
+    <section class="view" id="view-labChat">
+      <div class="view-header">
+        <div>
+          <h2>Chat</h2>
+          <p>Fariimaha lab-ka iyo dhakhtarka — qof walba markuu furo wuu arkayaa.</p>
+        </div>
+        <button class="btn btn-outline" onclick="chatLoad(true)"><i class="bi bi-arrow-clockwise"></i> Cusboonaysii</button>
+      </div>
+      <div class="card chat-wrap">
+        <div id="chatBody" class="chat-body"><div class="empty-state">Waa la soo dejinayaa…</div></div>
+        <div class="chat-compose">
+          <textarea id="chatInput" class="input" rows="2" placeholder="Qor fariin…" onkeydown="chatKey(event)"></textarea>
+          <button class="btn btn-teal" id="chatSend" onclick="chatSend()"><i class="bi bi-send"></i></button>
+        </div>
+      </div>
+    </section>
+
     <!-- ===== USERS ===== -->
     <section class="view" id="view-users" style="display:none;">
       <div class="view-header">
@@ -1020,6 +1056,7 @@ function boot(){
   document.getElementById("loginScreen").style.display = "none";
   document.getElementById("appShell").style.display = "block";
   applyRoleUI();
+  chatStart();
   if(state.session.role === "doctor"){ goView("doctorSection"); }
   else if(state.session.role === "EEG"){ goView("EEGUpload"); }
   else{ goView("dashboard"); }
@@ -1035,6 +1072,7 @@ function goView(name){
   if(name==="patients") { loadPatients(); initAdditionalUploadSection(); }
   if(name==="celiacTests") loadAllCeliac();
   if(name==="stripReader") initStripReader();
+  if(name==="labChat") chatRender(true);
   if(name==="doctorSection") loadDoctorDocuments();
   if(name==="doctorEEG") loadEEGRecords();
   if(name==="EEGRecords") loadMyEEGRecords();
@@ -2554,6 +2592,82 @@ async function srSave(){
   else toast("success", msg);
 }
 
+
+/* =========================================================
+   LAB CHAT — fariimo nidaamka gudihiisa
+========================================================= */
+const chatState = { msgs: [], timer: null, lastSeen: 0, loading: false };
+
+function chatSeenKey(){ return "cslab_chat_seen_" + (state.session?.username || "x"); }
+function chatGetSeen(){ try{ return +localStorage.getItem(chatSeenKey()) || 0; }catch(e){ return 0; } }
+function chatSetSeen(ts){ try{ localStorage.setItem(chatSeenKey(), String(ts)); }catch(e){} }
+
+async function chatLoad(scroll){
+  if(chatState.loading) return;
+  chatState.loading = true;
+  const {data, error} = await sb.from("lab_chat_messages").select("*").order("created_at",{ascending:false}).limit(200);
+  chatState.loading = false;
+  if(error){ const b=document.getElementById("chatBody"); if(b && !chatState.msgs.length) b.innerHTML = `<div class="empty-state">Fariimaha lama soo dejin karin.</div>`; return; }
+  chatState.msgs = (data||[]).slice().reverse();
+  chatBadge();
+  if(document.getElementById("view-labChat")?.classList.contains("active")) chatRender(scroll);
+}
+
+function chatBadge(){
+  const seen = chatGetSeen();
+  const me = state.session?.doctor_name || state.session?.username || "";
+  const unread = chatState.msgs.filter(m => new Date(m.created_at).getTime() > seen && m.sender_name !== me).length;
+  const dot = document.getElementById("chatDot");
+  if(dot){ dot.style.display = unread ? "inline-block" : "none"; dot.textContent = unread > 99 ? "99+" : unread; }
+}
+
+function chatRender(scroll){
+  const box = document.getElementById("chatBody");
+  if(!box) return;
+  const me = state.session?.doctor_name || state.session?.username || "";
+  if(!chatState.msgs.length){ box.innerHTML = `<div class="empty-state"><i class="bi bi-chat-dots"></i>Weli fariin ma jirto.</div>`; }
+  else{
+    let day = "";
+    box.innerHTML = chatState.msgs.map(m=>{
+      const d = new Date(m.created_at);
+      const dayTxt = d.toLocaleDateString("en-GB");
+      let head = "";
+      if(dayTxt !== day){ day = dayTxt; head = `<div class="chat-day">${dayTxt}</div>`; }
+      const mine = m.sender_name === me;
+      return head + `<div class="chat-msg ${mine? "chat-mine":"chat-theirs"}">
+        ${mine? "" : `<span class="who">${escapeHtml(m.sender_name)}${m.sender_role? " · "+escapeHtml(m.sender_role):""}</span>`}
+        ${escapeHtml(m.body).replace(/\n/g,"<br>")}
+        <span class="when">${d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</span>
+      </div>`;
+    }).join("");
+  }
+  if(scroll !== false) box.scrollTop = box.scrollHeight;
+  const last = chatState.msgs.length ? new Date(chatState.msgs[chatState.msgs.length-1].created_at).getTime() : Date.now();
+  chatSetSeen(last); chatBadge();
+}
+
+async function chatSend(){
+  const el = document.getElementById("chatInput");
+  const body = (el.value || "").trim();
+  if(!body) return;
+  const btn = document.getElementById("chatSend"); btn.disabled = true;
+  const row = { id: genId("MSG"), body,
+    sender_name: state.session.doctor_name || state.session.username,
+    sender_role: state.session.role };
+  const {error} = await sb.from("lab_chat_messages").insert(row);
+  btn.disabled = false;
+  if(error){ Swal.fire({icon:"error", title:"Fariinta lama dirin", text:error.message}); return; }
+  el.value = "";
+  await chatLoad(true);
+}
+function chatKey(e){ if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); chatSend(); } }
+
+function chatStart(){
+  chatState.lastSeen = chatGetSeen();
+  chatLoad(true);
+  clearInterval(chatState.timer);
+  chatState.timer = setInterval(chatLoad, 12000);
+}
 </script>
 </body>
 </html>
