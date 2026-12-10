@@ -2338,15 +2338,20 @@ function srMeasure(s){
     const manual = (s._vals && s._vals[idx] !== undefined && s._vals[idx] !== "") ? +s._vals[idx] : null;
     const band = (a.pos === null || a.pos === undefined) ? null : srNear(s.bands, a.pos, tol);
     const signal = band ? band.area : null;                 // background-corrected OD area
-    let auto = null, grayC = null;
+    let auto = null, grayC = null, extrap = false;
     if(std.valid && std.curve && signal !== null){
       grayC = +std.curve.grayC(signal).toFixed(1);
       auto = srMasterConc(p, grayC);
       if(auto !== null && p.lld && auto < p.lld) auto = +p.lld;   // lower limit of detection
+      const loq = (p.curve||{}).loq;
+      if(auto !== null && loq && auto < loq) extrap = true;       // below the lowest real calibrator
     }
-    const value = (manual !== null && !isNaN(manual)) ? manual : auto;
-    const rng = (value === null) ? null : srRangeOf(p, value);
-    return { name:a.name, pos:a.pos ?? null, band_pos: band? band.pos : null, gray_c: grayC,
+    const camOK = !!((p.curve||{}).camera_validated);
+    const isManual = (manual !== null && !isNaN(manual));
+    const value = isManual ? manual : auto;
+    // automatic clinical class only from manual entry, or once camera readings are validated
+    const rng = (value === null || (!isManual && !camOK)) ? null : srRangeOf(p, value);
+    return { name:a.name, pos:a.pos ?? null, band_pos: band? band.pos : null, gray_c: grayC, extrapolated: extrap,
              od: band? band.od : null, signal, snr: band? band.snr : null,
              value, range: rng? rng.r : null, label: rng? rng.label : null,
              source: (manual !== null && !isNaN(manual)) ? "manual" : (auto !== null ? "auto" : "none") };
@@ -2466,7 +2471,7 @@ function srRender(){
       return `<div class="sr-vrow">
         <span>${escapeHtml(a.name)}
           <small class="sr-det">${it.pos===null? "meel lama qeexin"
-            : `pos ${it.pos}${it.od!==null? ` · OD ${it.od.toFixed(4)} · signal ${it.signal.toFixed(3)}${it.gray_c!==null&&it.gray_c!==undefined? ` · gray_c ${it.gray_c}`:""} · SNR ${it.snr}` : " · xariiq lama helin"}`}</small>
+            : `pos ${it.pos}${it.od!==null? ` · OD ${it.od.toFixed(4)} · signal ${it.signal.toFixed(3)}${it.gray_c!==null&&it.gray_c!==undefined? ` · gray_c ${it.gray_c}${it.extrapolated? " · <3.0 (extrapolated)":""}`:""} · SNR ${it.snr}` : " · xariiq lama helin"}`}</small>
         </span>
         <input class="input" style="width:88px" value="${it.source==="manual"? it.value : (it.value ?? "")}"
                placeholder="${p.unit||""}" oninput="srSetVal(${i}, ${idx}, this.value)">
