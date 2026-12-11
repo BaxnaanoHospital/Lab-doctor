@@ -2651,44 +2651,45 @@ function srClassify(){
   const p = srState.panel;
   const ref = (p && p.curve && p.curve.cassette) || null;
   srState.families = srTypeFamilies(srState.strips);
-  srState.strips.forEach(s=>{
-    if(s.rg === null || s.rg === undefined){ s._type = "unknown"; return; }
+  srState._refMiss = false; srState._autoFamily = null;
+
+  // GEOMETRY DECIDES, NOT COLOUR.
+  // Only the cassette this panel is for puts its bars on the panel's 11-slot ladder.
+  // Colour changes with the light and with the phone; the bar spacing does not.
+  const fit = srState.strips.map(st=>{
+    if(!st.bands || !st.bands.length) return 0;
+    const g = srGrid(st);
+    return g ? g.slots.filter(pos => srNear(st.bands, pos, g.tol)).length : 0;
+  });
+  const fams = srState.families.map(f=>{
+    const idx = srState.strips.map((st,i)=> (st.rg!==null && st.rg>=f.lo-1e-9 && st.rg<=f.hi+1e-9) ? i : -1).filter(i=>i>=0);
+    // a family is only as good as its WORST strip: one lucky fit cannot carry it
+    return { f, idx, fit: idx.length ? Math.min(...idx.map(i=>fit[i])) : 0 };
+  }).sort((a,b)=> (b.fit - a.fit) || (b.idx.length - a.idx.length));
+  const top = fams[0], next = fams[1];
+
+  if(top && top.fit >= 4 && (!next || top.fit >= next.fit + 1)){
+    srState.strips.forEach((st,i)=>{ st._type = top.idx.includes(i) ? "match" : "other"; });
+    srState._autoFamily = { rg: top.f.mid, fit: top.fit, n: top.idx.length };
+    // a stored colour signature that disagrees with the geometry is simply out of date
+    if(!ref || Math.abs((ref.rg ?? -9) - top.f.mid) > (ref.tol ?? 0.06)) srSaveCassetteAuto(top.f.mid, true);
+    return;
+  }
+
+  // geometry could not separate them (blurred photo, too few bars). Fall back to the
+  // saved colour signature, and only ask as a last resort.
+  srState.strips.forEach((st,i)=>{
+    if(st.rg === null || st.rg === undefined){ st._type = "unknown"; return; }
     if(ref && ref.rg !== null && ref.rg !== undefined){
-      s._type = Math.abs(s.rg - ref.rg) <= (ref.tol ?? 0.06) ? "match" : "other";
+      st._type = Math.abs(st.rg - ref.rg) <= (ref.tol ?? 0.06) ? "match" : "other";
     }else{
-      s._type = (srState.families.length <= 1) ? "match" : "unset";
+      st._type = (srState.families.length <= 1) ? "match" : "unset";
     }
   });
-  // No saved signature and several cassette colours in one photo? Don't ask — measure.
-  // Only the right cassette puts its bars on this panel's 11-slot ladder, so the family
-  // whose strips actually fit the known geometry is the panel's cassette.
-  if(!ref && srState.families.length > 1){
-    const fit = srState.strips.map(st=>{
-      if(st.rg === null || st.rg === undefined) return 0;
-      const g = srGrid(st);
-      return g ? g.slots.filter(pos => srNear(st.bands, pos, g.tol)).length : 0;
-    });
-    // every cassette of the right family has to fit, so the family is scored by its
-    // WORST strip, not its average: one lucky strip cannot carry a wrong family
-    const fams = srState.families.map(f=>{
-      const idx = srState.strips.map((st,i)=> (st.rg!==null && st.rg>=f.lo-1e-9 && st.rg<=f.hi+1e-9) ? i : -1).filter(i=>i>=0);
-      return { f, idx, fit: idx.length ? Math.min(...idx.map(i=>fit[i])) : 0 };
-    }).sort((a,b)=> (b.fit - a.fit) || (b.idx.length - a.idx.length));
-    const top = fams[0], next = fams[1];
-    if(top && top.fit >= 4 && (!next || top.fit >= next.fit + 1)){
-      srState.strips.forEach((st,i)=>{ st._type = top.idx.includes(i) ? "match" : "other"; });
-      srState._autoFamily = { rg: top.f.mid, fit: top.fit, n: top.idx.length };
-      srSaveCassetteAuto(top.f.mid);          // remembered, so it is never worked out again
-      srState._refMiss = false;
-      return;
-    }
-  }
-  // a saved signature that matches nothing (different light, different box) must not
-  // silently throw the whole rack away — fall back to asking once more
   if(ref && srState.strips.length && !srState.strips.some(x=>x._type === "match")){
     srState.strips.forEach(x=>{ x._type = (srState.families.length <= 1) ? "match" : "unset"; });
     srState._refMiss = true;
-  } else srState._refMiss = false;
+  }
 }
 function srTypeBanner(){
   const p = srState.panel;
@@ -2708,8 +2709,9 @@ function srTypeBanner(){
     Sawirka wuxuu leeyahay cassette nooc ka badan. <b>Riix "Kan waa ${escapeHtml((p||{}).name||"")}"</b>
     strip-ka saxda ah — hal mar ayaa la doortaa, ka dibna si toos ah ayuu u garanayaa.</div>`;
 }
-async function srSaveCassetteAuto(mid){
-  const p = srState.panel; if(!p || (p.curve||{}).cassette) return;
+async function srSaveCassetteAuto(mid, replace){
+  const p = srState.panel; if(!p) return;
+  if((p.curve||{}).cassette && !replace) return;
   const curve = Object.assign({}, p.curve||{});
   curve.cassette = { rg:+mid, tol:0.06, code:"", auto:true, saved_at:new Date().toISOString() };
   p.curve = curve;                      // used immediately, even if the write below fails
