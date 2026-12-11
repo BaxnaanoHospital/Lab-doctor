@@ -2804,9 +2804,16 @@ function srMeasure(s){
   if(!std.valid && std.reason) issues.push("curve: " + std.reason);
   const complete = items.every(it => it.value !== null);
   const uncertain = issues.length > 0;
-  return { std, items, calibrated: !!p.calibrated, complete, issues, uncertain,
-           invalid: !std.valid && !complete,
-           ready: complete && (!uncertain || s._confirmed) };
+  const camOK2 = !!((p.curve||{}).camera_validated);
+  // The report goes out whenever the on-strip calibrators gave a working curve. An
+  // antigen with no visible line is reported as "no line detected", never as negative,
+  // and never blocks the other analytes or the patient's report. Quality doubts travel
+  // with the report (PRELIMINARY + supervisor note) instead of hiding the result.
+  // Once camera readings are validated, uncertainty must be signed off again.
+  const reportable = std.valid;
+  return { std, items, calibrated: !!p.calibrated, complete, issues, uncertain, reportable,
+           invalid: !std.valid,
+           ready: reportable && (!camOK2 || !uncertain || s._confirmed) };
 }
 
 /* ---------- strip cards ---------- */
@@ -3108,7 +3115,7 @@ function srApplyDev(){
 /* ---------- automatic QC: one short Somali status per strip ---------- */
 const SR_QC = {
   accepted:  { cls:"sr-neg",  txt:"Diyaar — baaritaanka waa la farsameeyay.", short:"diyaar" },
-  manual:    { cls:"sr-weak", txt:"Tayada lama hubo — horjoogaha ayaa dib u eegaya.", short:"dib u eegis" },
+  manual:    { cls:"sr-weak", txt:"Natiijadu way soo baxday — horjoogaha ayaa dib u eegaya.", short:"natiijo + dib u eegis" },
   rejected:  { cls:"sr-inv",  txt:"Fadlan sawirka dib uga qaad — xariiqyada si cad looma arkin.", short:"sawir cusub" },
   nocal:     { cls:"sr-inv",  txt:"Calibration-ka lama xaqiijin. Natiijo lama sii dayn.", short:"calibration la'aan" },
   othertype: { cls:"sr-weak", txt:"Cassette-kan waa nooc kale — baaritaankan laguma isticmaali karo.", short:"nooc kale" },
@@ -3265,7 +3272,7 @@ function srRender(){
     const qc = srQCStatus(s, m); s._qc = qc;
     s._crop = s._crop || srLabelCrop(s);
     const head = `<h4>Strip ${i+1} <span class="sr-pill ${SR_QC[qc].cls}" id="srBadge${i}">${
-      ({accepted:"Diyaar", manual:"Dib u eegis", rejected:"Sawir cusub", nocal:"Calibration",
+      ({accepted:"Diyaar", manual:"Diyaar · dib u eegis", rejected:"Sawir cusub", nocal:"Calibration",
         othertype:"Nooc kale", unset:"Nooc?", nodata:"Xog ma filna"})[qc]}</span></h4>`;
     const showCrop = !!s._crop && (s._ocrFail || !s._sample || srDev());
     const crop = showCrop? `<img class="sr-crop" id="srCrop${i}" src="${s._crop}" alt="label">
@@ -3330,19 +3337,17 @@ function srRender(){
         natiijada si toos ah looma sii daynayo, horjoogaha ayaa eegaya.</div>` : ""}
       ${(s._patient && srState.ptName && s._name && srState.ptName.trim().toLowerCase() !== String(s._name).trim().toLowerCase())
         ? `<div class="sr-warnbox">Magaca aad kor ku qortay kama mid aha kan diiwaanka. Mid dooro ka hor intaadan kaydin.</div>` : ""}
-      ${(!s._name || !s._sample || srDev()) ? `
-        <div class="sr-hint" style="margin-top:6px">Cassette-kan qofkiisa gaarka ah:</div>
-        ${(!s._sample || srDev())? `<label class="sr-lbl" style="margin-top:8px;">Sample ID (summadda cassette-ka)</label>
-          <input class="input" value="${escapeHtml(s._sample||"")}" placeholder="tusaale S1611"
-                 oninput="srState.strips[${i}]._sample=this.value; srState.strips[${i}]._sampleManual=true;"
-                 onchange="srAutoId()">`:""}
-        ${(!s._name || srDev())? `<label class="sr-lbl" style="margin-top:8px;">Magaca bukaanka</label>
-          <input class="input" value="${escapeHtml(s._name||"")}" placeholder="Magaca oo buuxa"
-                 oninput="srState.strips[${i}]._name=this.value; srState.strips[${i}]._nameManual=true; srReport();">
-          <label class="sr-lbl" style="margin-top:8px;">BIS ID</label>
-          <input class="input" value="${escapeHtml(s._id||"")}" placeholder="tusaale 51474"
-                 oninput="srState.strips[${i}]._id=this.value; srState.strips[${i}]._idManual=true" onchange="srLookup(${i})">`:""}
-      ` : ""}
+      <div class="sr-hint" style="margin-top:8px"><b>Cassette-kan qofkiisa gaarka ah</b></div>
+      <label class="sr-lbl" style="margin-top:6px;">Sample ID (summadda cassette-ka)</label>
+      <input class="input" value="${escapeHtml(s._sample||"")}" placeholder="tusaale S1611"
+             oninput="srState.strips[${i}]._sample=this.value; srState.strips[${i}]._sampleManual=true;"
+             onchange="srAutoId()">
+      <label class="sr-lbl" style="margin-top:8px;">Magaca bukaanka <span style="color:#b3261e">*</span></label>
+      <input class="input" value="${escapeHtml(s._name||"")}" placeholder="Magaca oo buuxa"
+             oninput="srState.strips[${i}]._name=this.value; srState.strips[${i}]._nameManual=true; srReport();">
+      <label class="sr-lbl" style="margin-top:8px;">BIS ID</label>
+      <input class="input" value="${escapeHtml(s._id||"")}" placeholder="tusaale 51474"
+             oninput="srState.strips[${i}]._id=this.value; srState.strips[${i}]._idManual=true" onchange="srLookup(${i})">
       ${s._patient? `<div class="sr-hint" style="color:#12805f">✓ Diiwaan: ${escapeHtml(s._patient.name||"")} · ${escapeHtml(s._patient.patient_number||"")}</div>`
                   : (s._id? `<div class="sr-hint" style="color:#9a6a06">Diiwaan lama helin — warqaddu way samaysmaysaa, bukaanka laguma xidhayo.</div>`:"")}
       ${srSpark(s)}
@@ -3355,7 +3360,7 @@ function srRender(){
                <label style="display:flex; gap:8px; align-items:center; margin-top:6px; cursor:pointer;">
                  <input type="checkbox" ${s._confirmed? "checked":""} onchange="srConfirm(${i}, this.checked)">
                  <span>Horjoogaha ayaa eegay oo ansixiyay</span></label>`
-            : "Tayada lama hubo — horjoogaha ayaa dib u eegaya. Wax lagaa rabo ma jiro."}
+            : "Natiijadu way soo baxday oo warqaddu way diyaar tahay. Tayada lama hubo, sidaas darteed horjoogaha ayaa dib u eegaya."}
         </div>`:""}
       ${srDev()? srDebug(s,i,m) : ""}
     </div>`;
