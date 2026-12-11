@@ -3346,6 +3346,33 @@ function srBar(panel, v){
     <rect x="0" y="0" width="${W}" height="${H}" fill="#fff" stroke="#ccc"/>
     ${marks}<rect x="0" y="2" width="${(sc(v)*W).toFixed(1)}" height="${H-4}" fill="#c9b6c6" stroke="#8a6f85"/></svg>`;
 }
+function srComment(s, m){
+  const p = srState.panel || {};
+  const cam = !!((p.curve||{}).camera_validated);
+  const lines = [];
+  if(!cam) lines.push(
+    "PRELIMINARY - NOT VALIDATED FOR CLINICAL RELEASE. Camera-based reading; "
+    + "values are produced by the measurement engine from the calibrators on this strip, "
+    + "but camera performance for this assay has not yet been validated against the "
+    + "reference reader. No clinical classification is issued.");
+  if(m && m.std && m.std.valid && m.std.curve){
+    lines.push(`Standard curve from ${m.std.usable.length} on-strip calibrators, R2 ${m.std.curve.r2}.`);
+  }else if(m){
+    lines.push(`Standard curve not usable (${(m.std && m.std.reason) || "no curve"}); no concentrations reported.`);
+  }
+  if(m && m.items){
+    const seen = m.items.filter(it=>it.value !== null && it.value !== undefined)
+      .map(it=>`${it.name} ${it.value} ${p.unit||""}`.trim());
+    const none = m.items.filter(it=>it.value === null || it.value === undefined).map(it=>it.name);
+    if(seen.length) lines.push("Measured: " + seen.join("; ") + ".");
+    if(none.length) lines.push("No line detected at the expected position for: " + none.join("; ")
+      + ". A missing line is not reported as a negative result.");
+  }
+  if(s && s._pxSlot) lines.push(`Image resolution ${s._pxSlot} px between adjacent lines.`);
+  if(m && m.issues && m.issues.length) lines.push("Quality notes: " + m.issues.join("; ") + ".");
+  if(srState.comments) lines.push(srState.comments);
+  return lines.join(" ");
+}
 function srReportPage(s, i){
   const p = srState.panel, m = s._m || srMeasure(s), esc = escapeHtml;
   const now = new Date();
@@ -3438,7 +3465,7 @@ function srReportPage(s, i){
     </table>
 
     <div class="pc-com"><b>Comments:</b>
-      <div class="sr-pcom-body" contenteditable="true" oninput="this.dataset.touched=1">${esc(srState.comments||"")}</div>
+      <div class="sr-pcom-body" contenteditable="true" oninput="this.dataset.touched=1">${esc(srComment(s, s._m))}</div>
       <div class="pc-sig">Signature:</div>
       ${flag? `<div class="pc-flag">${flag}</div>`:""}
     </div>
@@ -3758,8 +3785,8 @@ async function srAssist(){
     if(error || !data || data.error) return;              // stay silent on failure
     if(data.qc){ srState.aiQC = String(data.qc).slice(0,300); srQCBanner(); }
     if(data.comments){
-      srState.comments = data.comments;
-      document.querySelectorAll(".sr-pcom-body").forEach(n=>{ if(!n.dataset.touched) n.textContent = data.comments; });
+      srState.comments = String(data.comments).slice(0, 400);
+      srReport();                      // rebuild: engine facts first, AI wording appended
     }
   }catch(e){ /* silent */ }
  }catch(e){ console.warn("assist skipped", e); }
