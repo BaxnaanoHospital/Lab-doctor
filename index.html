@@ -2921,6 +2921,9 @@ async function srResolve(sample){
     const {data, error} = await sb.functions.invoke("lab-link", {body:{action:"resolve", sample_id:q}});
     if(error || !data || !data.found) return null;
     if(data.stale) return { stale:true, name:data.name, ref:data.ref||null, age:data.age_days, src:data.src };
+    // a registry number written on a cassette is a candidate, not proof of identity:
+    // it is confirmed once, then bound and reused automatically
+    if(data.suggest) return { suggest:true, name:data.name, ref:data.ref||null, hms:data.hms||null, src:data.src };
     return { name:data.name, ref:data.ref||null, hms:data.hms||null, src:data.src };
   }catch(e){ return null; }
 }
@@ -2985,6 +2988,9 @@ async function srAutoId(){
     if(hit && hit.stale){
       s._stale = hit;                      // supervisor confirms, the bot does not
       s._src = null; s._patient = null;
+    }else if(hit && hit.suggest){
+      s._suggest = hit;                    // one tap to confirm, then never asked again
+      s._src = null; s._patient = null;
     }else if(hit){
       s._name = hit.name; s._src = hit.src; s._stale = null;
       if(hit.ref) s._id = hit.ref;
@@ -3023,6 +3029,21 @@ function srLabelBoost(dataUrl){
       im.src = dataUrl;
     }catch(e){ res(null); }
   });
+}
+
+async function srAcceptSuggest(i){
+  const s = srState.strips[i]; if(!s || !s._suggest) return;
+  const g = s._suggest;
+  s._name = g.name; s._id = g.ref || s._id; s._src = g.src;
+  s._patient = { name:g.name, patient_number:g.ref || "" };
+  s._suggest = null;
+  srRender();
+  const r = await srBindSample(s._sample, g.name, g.ref, g.hms);
+  if(r && r.conflict){ s._bindConflict = r.existing; srRender(); }
+}
+function srRejectSuggest(i){
+  const s = srState.strips[i]; if(!s) return;
+  s._suggest = null; s._nameManual = false; srRender();
 }
 
 /* ---------- patient first: name + BIS ID typed once, applied to the cassette ---------- */
@@ -3077,6 +3098,7 @@ function srQCStatus(s, m){
   }
   if(s._disagree && !s._confirmed) return "manual";
   if(s._stale && !s._nameManual) return "manual";
+  if(s._suggest) return "manual";
   if(m.issues && m.issues.length && !s._confirmed) return "manual";
   return "accepted";
 }
@@ -3261,6 +3283,14 @@ function srRender(){
         <tr><td>BIS ID</td><td>${escapeHtml(s._id||"—")}</td></tr>
         <tr><td>Cassette</td><td>${escapeHtml(((p||{}).curve||{}).cassette?.code || "la aqoonsaday")} · ${escapeHtml((p||{}).name||"")}</td></tr>
       </table>
+      ${s._suggest? `<div class="sr-warnbox">
+        Summadda <b>${escapeHtml(s._sample||"")}</b> waxay u egtahay
+        <b>${escapeHtml(s._suggest.name)}</b> (${escapeHtml(s._suggest.src)}${s._suggest.ref? " "+escapeHtml(s._suggest.ref):""}).
+        Hal mar xaqiiji — mar dambe lama weydiinayo.
+        <div style="margin-top:6px; display:flex; gap:8px;">
+          <button class="btn btn-teal btn-sm" onclick="srAcceptSuggest(${i})">Haa, isagaa ah</button>
+          <button class="btn btn-outline btn-sm" onclick="srRejectSuggest(${i})">Maya</button>
+        </div></div>` : ""}
       ${s._stale? `<div class="sr-warnbox">Summaddan hore ayaa loo isticmaalay (${s._stale.age} maalmood ka hor:
         ${escapeHtml(s._stale.name)}). Summadaha waa dib loo isticmaalaa, sidaas darteed si toos ah looma
         qaadanayo — magaca bukaanka hoos ku xaqiiji.</div>` : ""}
