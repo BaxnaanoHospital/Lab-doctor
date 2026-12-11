@@ -2438,6 +2438,7 @@ function srRun(){
     });
     srRender();
     srApplyPatient(!!srState.ptId);
+    srAutoId();
     srStatus(found.length + " cassette ayaa la helay — magaca iyo ID-ga mid walba ku qor."
              + (srState._recovered ? "  (sawirka waa la saxay si otomaatig ah)" : ""));
     srAssist();
@@ -2846,6 +2847,69 @@ function srSetVal(i, idx, v){
   if(badge){ const m=s._m; badge.className = "sr-pill " + (m.invalid? "sr-inv" : (m.ready? "sr-neg":"sr-weak"));
     badge.textContent = m.invalid? "INVALID" : (m.ready? "Diyaar" : (m.complete? "Hubi" : "Qiime maqan")); }
 }
+/* ---------- the bot reads the handwritten sample code and finds the patient ---------- */
+function srSafeId(t){ return String(t||"").toUpperCase().replace(/[^A-Z0-9/\-]/g,"").slice(0,16); }
+
+async function srResolve(sample){
+  const q = srSafeId(sample); if(!q) return null;
+  const bare = q.replace(/^S[\s/]*/, "");
+  try{
+    // 1. this sample has been run here before -> reuse the patient that was recorded then
+    const r = await sb.from("lab_strip_tests").select("patient_name,patient_ref,sample_id,created_at")
+      .in("sample_id", [q, bare]).order("created_at", {ascending:false}).limit(1);
+    if(r.data && r.data.length && r.data[0].patient_name)
+      return { name:r.data[0].patient_name, ref:r.data[0].patient_ref || null, src:"taariikhda lab-ka" };
+  }catch(e){}
+  try{ // 2. patient registry, by patient number
+    for(const key of [bare, q]){
+      const r = await sb.from("patients").select("*").eq("patient_number", key).maybeSingle();
+      if(r.data) return { name:r.data.name, ref:r.data.patient_number, src:"diiwaanka bukaannada", patient:r.data };
+    }
+  }catch(e){}
+  try{ // 3. HMS
+    const r = await sb.from("hms_patients").select("*").eq("code", bare).maybeSingle();
+    if(r.data) return { name:r.data.name, ref:r.data.code, src:"HMS" };
+  }catch(e){}
+  return null;
+}
+
+async function srAutoId(){
+  const mine = srState.strips.map((s,i)=>({s,i})).filter(o=>o.s._type === "match");
+  if(!mine.length) return;
+  const todo = mine.filter(o=>!o.s._sample && !o.s._sampleManual);
+  if(todo.length){
+    srStatus("Summadaha gacanta lagu qoray waa la akhrinayaa…");
+    const images = todo.map(o=>({ n:o.i, b64:(o.s._crop||"").split(",")[1] })).filter(x=>x.b64);
+    if(images.length){
+      try{
+        const {data, error} = await sb.functions.invoke("lab-ai", {body:{mode:"ocr", images}});
+        if(!error && data && Array.isArray(data.reads)){
+          data.reads.forEach(r=>{
+            const s = srState.strips[Number(r.n)];
+            if(!s || s._sampleManual) return;
+            const txt = srSafeId(r.text);
+            const conf = (typeof r.confidence === "number") ? r.confidence : null;
+            if(!txt || (conf !== null && conf < 0.55)){ s._ocrFail = true; return; }
+            s._sample = txt; s._ocr = { text:txt, conf };
+          });
+        }
+      }catch(e){ /* AI down -> staff types it, nothing breaks */ }
+    }
+    mine.forEach(o=>{ if(!o.s._sample) o.s._ocrFail = true; });
+  }
+  for(const o of mine){
+    const s = o.s;
+    if(!s._sample || s._patient || s._nameManual) continue;
+    const hit = await srResolve(s._sample);
+    if(hit){
+      s._name = hit.name; s._src = hit.src;
+      if(hit.ref) s._id = hit.ref;
+      s._patient = hit.patient || { name:hit.name, patient_number:hit.ref || "" };
+    }else{ s._src = null; s._patient = null; }
+  }
+  srRender();
+}
+
 /* ---------- patient first: name + BIS ID typed once, applied to the cassette ---------- */
 function srApplyPatient(lookup){
   const nm = (document.getElementById("srPtName")?.value || "").trim();
@@ -3034,9 +3098,10 @@ function srRender(){
     const head = `<h4>Strip ${i+1} <span class="sr-pill ${SR_QC[qc].cls}" id="srBadge${i}">${
       ({accepted:"Diyaar", manual:"Hubi", rejected:"Sawir cusub", nocal:"Calibration",
         othertype:"Nooc kale", unset:"Nooc?", nodata:"Xog ma filna"})[qc]}</span></h4>`;
-    const crop = s._crop? `<img class="sr-crop" id="srCrop${i}" src="${s._crop}" alt="label">
+    const showCrop = !!s._crop && (s._ocrFail || !s._sample || srDev());
+    const crop = showCrop? `<img class="sr-crop" id="srCrop${i}" src="${s._crop}" alt="label">
         <div class="sr-hint" style="margin-top:4px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span>Summada strip-ka — ka akhri ID-ga oo hoos ku qor.</span>
+          <span>Summadda lama akhrin karin — hoos ku qor.</span>
           <button class="btn btn-outline btn-sm" onclick="srRotate(${i})"><i class="bi bi-arrow-repeat"></i> Rogo</button>
         </div>`:"";
     if(m.skipped){
@@ -3044,7 +3109,9 @@ function srRender(){
         <div class="sr-curve bad" style="margin-top:8px">${SR_QC[qc].txt}</div>
         ${s._type==="other"
           ? `<div class="sr-hint" style="margin-top:6px">Cassette-kan nooc kale ayuu yahay — lama cabbirin.</div>`
-          : `<button class="btn btn-outline btn-sm" style="margin-top:8px" onclick="srPickCassette(${i})">Kan waa ${escapeHtml((p||{}).name||"")}</button>`}
+          : (srState.strips.findIndex(x=>x._type==="unset") === i
+             ? `<button class="btn btn-outline btn-sm" style="margin-top:8px" onclick="srPickCassette(${i})">Kan waa ${escapeHtml((p||{}).name||"")}</button>`
+             : `<div class="sr-hint" style="margin-top:6px">Sug — nooca kor ka dooro.</div>`)}
         ${srDev()? srDebug(s,i,m) : ""}</div>`;
     }
     const vals = (p?.analytes||[]).map((a,idx)=>{
@@ -3068,15 +3135,26 @@ function srRender(){
       : "");
     return `<div class="sr-card">
       ${head}${crop}
+      <table class="sr-kv" style="margin:8px 0 2px">
+        <tr><td style="width:96px">Sample ID</td><td><b>${escapeHtml(s._sample||"—")}</b>${
+          s._ocr? ` <small class="sr-det">(si toos ah loo akhriyay${s._ocr.conf!==null? ", kalsooni "+Math.round(s._ocr.conf*100)+"%":""})</small>`
+                : (s._sampleManual? ` <small class="sr-det">(gacanta)</small>` : "")}</td></tr>
+        <tr><td>Bukaan</td><td>${s._name? `<b>${escapeHtml(s._name)}</b>${s._src? ` <small class="sr-det">(${escapeHtml(s._src)})</small>`:""}`
+                : `<span style="color:#9a6a06">lama helin — hoos ku qor</span>`}</td></tr>
+        <tr><td>BIS ID</td><td>${escapeHtml(s._id||"—")}</td></tr>
+        <tr><td>Cassette</td><td>${escapeHtml(((p||{}).curve||{}).cassette?.code || "la aqoonsaday")} · ${escapeHtml((p||{}).name||"")}</td></tr>
+      </table>
+      ${(s._patient && srState.ptName && s._name && srState.ptName.trim().toLowerCase() !== String(s._name).trim().toLowerCase())
+        ? `<div class="sr-warnbox">Magaca aad kor ku qortay kama mid aha kan diiwaanka. Mid dooro ka hor intaadan kaydin.</div>` : ""}
       <label class="sr-lbl" style="margin-top:8px;">ID / Patient No</label>
       <input class="input" value="${escapeHtml(s._id||"")}" placeholder="tusaale 51439"
-             oninput="srState.strips[${i}]._id=this.value" onchange="srLookup(${i})">
+             oninput="srState.strips[${i}]._id=this.value; srState.strips[${i}]._idManual=true" onchange="srLookup(${i})">
       <label class="sr-lbl" style="margin-top:8px;">Magaca bukaanka</label>
       <input class="input" value="${escapeHtml(s._name||"")}" placeholder="Magaca oo buuxa"
-             oninput="srState.strips[${i}]._name=this.value; srReport();">
+             oninput="srState.strips[${i}]._name=this.value; srState.strips[${i}]._nameManual=true; srReport();">
       <label class="sr-lbl" style="margin-top:8px;">Sample No</label>
       <input class="input" value="${escapeHtml(s._sample||"")}" placeholder="S/1382"
-             oninput="srState.strips[${i}]._sample=this.value; srReport();">
+             oninput="srState.strips[${i}]._sample=this.value; srState.strips[${i}]._sampleManual=true; srReport();">
       ${s._patient? `<div class="sr-hint" style="color:#12805f">✓ Diiwaan: ${escapeHtml(s._patient.name||"")} · ${escapeHtml(s._patient.patient_number||"")}</div>`
                   : (s._id? `<div class="sr-hint" style="color:#9a6a06">Diiwaan lama helin — warqaddu way samaysmaysaa, bukaanka laguma xidhayo.</div>`:"")}
       ${srSpark(s)}
