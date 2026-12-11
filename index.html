@@ -2401,15 +2401,36 @@ function srRun(){
     srState.clean = clean;                      // crops come from the photo, not the overlay
     const gstep = (srState.panel && srState.panel.curve && srState.panel.curve.grid)
                  ? srState.panel.curve.grid.step_rel : null;
-    let found = analyzeStrips({data:d.data, width:cv.width, height:cv.height}, {chan:4, stepRel:gstep});
-    srState._recovered = false;
-    if(!found.length){
-      // automatic recovery before bothering anyone: darker photo, stronger reflections,
-      // a cassette colour the first pass read as too pale
-      found = analyzeStrips({data:d.data, width:cv.width, height:cv.height},
-        {chan:4, stepRel:gstep, briMin:70, satMax:0.42, greenMax:24, minAspect:3.2, minThick:6, minLen:90});
-      if(found.length) srState._recovered = true;
+    // The engine reprocesses by itself instead of asking anyone to check the strip:
+    // several safe parameter sets are tried and the one that actually measures best wins.
+    const imgData = {data:d.data, width:cv.width, height:cv.height};
+    const variants = [
+      {},
+      {briMin:80, satMax:0.38, greenMax:20},
+      {briMin:105, satMax:0.26, greenMax:10},
+      {briMin:70, satMax:0.42, greenMax:24, minAspect:3.2, minThick:6, minLen:90}
+    ];
+    let best = null;
+    for(let vi=0; vi<variants.length; vi++){
+      const f = analyzeStrips(imgData, Object.assign({chan:4, stepRel:gstep}, variants[vi]));
+      if(!f.length) continue;
+      const keep = srState.strips;
+      srState.strips = f; srClassify();
+      let score = 0, mine = 0;
+      f.forEach(st=>{
+        if(st._type !== "match") return;
+        mine++;
+        const mm = srMeasure(st);
+        if(mm.std && mm.std.valid) score += 100 + (mm.std.usable.length||0) + (mm.issues.length? 0 : 5);
+        else if((st.bands||[]).length > 3) score += 1;
+      });
+      srState.strips = keep;
+      if(!best || score > best.score) best = {found:f, score, vi};
+      if(mine && score >= 105*mine) break;            // already clean, no need to try more
     }
+    let found = best ? best.found : [];
+    srState._recovered = !!(best && best.vi > 0);
+    srState._passes = best ? best.vi + 1 : 0;
     found.forEach(f=>{ const old = srState.strips.find(o=>Math.abs(o.x-f.x)<12); if(old){ f._name=old._name; f._id=old._id; f._sample=old._sample; f._patient=old._patient; } });
     srState.strips = found;
     srClassify();
@@ -2853,6 +2874,15 @@ function srSafeId(t){ return String(t||"").toUpperCase().replace(/[^A-Z0-9/\-]/g
 async function srResolve(sample){
   const q = srSafeId(sample); if(!q) return null;
   const bare = q.replace(/^S[\s/]*/, "");
+  const digits = bare.replace(/\D/g, "");
+  // HMS patient codes are 7 digits, zero padded (0051410). A cassette labelled 51474
+  // is that patient; a short lab counter like 1596 pads to 0001596 and matches nobody.
+  const hms = digits ? digits.padStart(7, "0") : "";
+  try{ // 0. a sample number that was bound to a patient before
+    const r = await sb.from("lab_sample_patients").select("*").in("sample_id", [q, bare]).limit(1);
+    if(r.data && r.data.length)
+      return { name:r.data[0].patient_name, ref:r.data[0].patient_ref || null, src:"xidhiidhka sample-ka" };
+  }catch(e){}
   try{
     // 1. this sample has been run here before -> reuse the patient that was recorded then
     const r = await sb.from("lab_strip_tests").select("patient_name,patient_ref,sample_id,created_at")
@@ -2866,11 +2896,21 @@ async function srResolve(sample){
       if(r.data) return { name:r.data.name, ref:r.data.patient_number, src:"diiwaanka bukaannada", patient:r.data };
     }
   }catch(e){}
-  try{ // 3. HMS
-    const r = await sb.from("hms_patients").select("*").eq("code", bare).maybeSingle();
-    if(r.data) return { name:r.data.name, ref:r.data.code, src:"HMS" };
+  try{ // 3. HMS registry, by the 7-digit code
+    for(const key of [hms, bare].filter(Boolean)){
+      const r = await sb.from("hms_patients").select("*").eq("code", key).maybeSingle();
+      if(r.data) return { name:(r.data.name||"").trim(), ref:r.data.code, src:"HMS", hms:r.data.code };
+    }
   }catch(e){}
   return null;
+}
+// once a sample is tied to a patient, remember it so the same code never has to be resolved twice
+async function srBindSample(sample, name, ref, hms){
+  const id = srSafeId(sample); if(!id || !name) return;
+  try{
+    await sb.from("lab_sample_patients").insert({ sample_id:id, patient_name:name, patient_ref:ref||null,
+      hms_code:hms||null, source:"strip reader", created_by:(state.session||{}).username||null });
+  }catch(e){ /* already bound, or offline */ }
 }
 
 async function srAutoId(){
@@ -2879,18 +2919,37 @@ async function srAutoId(){
   const todo = mine.filter(o=>!o.s._sample && !o.s._sampleManual);
   if(todo.length){
     srStatus("Summadaha gacanta lagu qoray waa la akhrinayaa…");
-    const images = todo.map(o=>({ n:o.i, b64:(o.s._crop||"").split(",")[1] })).filter(x=>x.b64);
+    const images = [];
+    for(const o of todo){
+      const base = (o.s._crop||"").split(",")[1];
+      if(!base) continue;
+      images.push({ n:o.i, b64:base });
+      const boost = await srLabelBoost(o.s._crop);       // contrast-stretched second pass
+      if(boost) images.push({ n:o.i, b64:boost });
+    }
     if(images.length){
       try{
         const {data, error} = await sb.functions.invoke("lab-ai", {body:{mode:"ocr", images}});
         if(!error && data && Array.isArray(data.reads)){
+          const byStrip = {};
           data.reads.forEach(r=>{
-            const s = srState.strips[Number(r.n)];
+            const n = Number(r.n), txt = srSafeId(r.text);
+            const conf = (typeof r.confidence === "number") ? r.confidence : 0.6;
+            if(!txt) return;
+            (byStrip[n] = byStrip[n] || []).push({ txt, conf });
+          });
+          Object.keys(byStrip).forEach(k=>{
+            const s = srState.strips[Number(k)];
             if(!s || s._sampleManual) return;
-            const txt = srSafeId(r.text);
-            const conf = (typeof r.confidence === "number") ? r.confidence : null;
-            if(!txt || (conf !== null && conf < 0.55)){ s._ocrFail = true; return; }
-            s._sample = txt; s._ocr = { text:txt, conf };
+            const list = byStrip[k];
+            // two passes agreeing is worth more than one confident pass
+            const tally = {};
+            list.forEach(x=>{ tally[x.txt] = (tally[x.txt]||0) + 1; });
+            const best = list.slice().sort((a,b)=>
+              (tally[b.txt]-tally[a.txt]) || (b.conf-a.conf))[0];
+            const agreed = tally[best.txt] > 1;
+            if(!agreed && best.conf < 0.55){ s._ocrFail = true; s._ocrTry = best.txt; return; }
+            s._sample = best.txt; s._ocr = { text:best.txt, conf:best.conf, passes:tally[best.txt] };
           });
         }
       }catch(e){ /* AI down -> staff types it, nothing breaks */ }
@@ -2908,6 +2967,37 @@ async function srAutoId(){
     }else{ s._src = null; s._patient = null; }
   }
   srRender();
+}
+
+function srLabelBoost(dataUrl){
+  // grey + stretch: marker pen on a coloured cassette reads better after this
+  return new Promise(res=>{
+    try{
+      const im = new Image();
+      im.onload = ()=>{
+        const c = document.createElement("canvas");
+        c.width = im.width; c.height = im.height;
+        const cx = c.getContext("2d", {willReadFrequently:true});
+        cx.drawImage(im, 0, 0);
+        const d = cx.getImageData(0, 0, c.width, c.height), a = d.data;
+        let lo = 255, hi = 0;
+        for(let i=0; i<a.length; i+=4){
+          const v = (a[i]*0.3 + a[i+1]*0.59 + a[i+2]*0.11) | 0;
+          if(v < lo) lo = v; if(v > hi) hi = v;
+        }
+        const span = Math.max(1, hi - lo);
+        for(let i=0; i<a.length; i+=4){
+          let v = (a[i]*0.3 + a[i+1]*0.59 + a[i+2]*0.11 - lo) * 255 / span;
+          v = v < 0 ? 0 : (v > 255 ? 255 : v);
+          a[i] = a[i+1] = a[i+2] = v;
+        }
+        cx.putImageData(d, 0, 0);
+        res(c.toDataURL("image/jpeg", 0.9).split(",")[1]);
+      };
+      im.onerror = ()=> res(null);
+      im.src = dataUrl;
+    }catch(e){ res(null); }
+  });
 }
 
 /* ---------- patient first: name + BIS ID typed once, applied to the cassette ---------- */
@@ -2942,7 +3032,7 @@ function srApplyDev(){
 /* ---------- automatic QC: one short Somali status per strip ---------- */
 const SR_QC = {
   accepted:  { cls:"sr-neg",  txt:"Diyaar — baaritaanka waa la farsameeyay.", short:"diyaar" },
-  manual:    { cls:"sr-weak", txt:"Hubi gacanta — tayada akhriska lama hubo.", short:"hubin u baahan" },
+  manual:    { cls:"sr-weak", txt:"Tayada lama hubo — horjoogaha ayaa dib u eegaya.", short:"dib u eegis" },
   rejected:  { cls:"sr-inv",  txt:"Fadlan sawirka dib uga qaad — xariiqyada si cad looma arkin.", short:"sawir cusub" },
   nocal:     { cls:"sr-inv",  txt:"Calibration-ka lama xaqiijin. Natiijo lama sii dayn.", short:"calibration la'aan" },
   othertype: { cls:"sr-weak", txt:"Cassette-kan waa nooc kale — baaritaankan laguma isticmaali karo.", short:"nooc kale" },
@@ -3096,7 +3186,7 @@ function srRender(){
     const qc = srQCStatus(s, m); s._qc = qc;
     s._crop = s._crop || srLabelCrop(s);
     const head = `<h4>Strip ${i+1} <span class="sr-pill ${SR_QC[qc].cls}" id="srBadge${i}">${
-      ({accepted:"Diyaar", manual:"Hubi", rejected:"Sawir cusub", nocal:"Calibration",
+      ({accepted:"Diyaar", manual:"Dib u eegis", rejected:"Sawir cusub", nocal:"Calibration",
         othertype:"Nooc kale", unset:"Nooc?", nodata:"Xog ma filna"})[qc]}</span></h4>`;
     const showCrop = !!s._crop && (s._ocrFail || !s._sample || srDev());
     const crop = showCrop? `<img class="sr-crop" id="srCrop${i}" src="${s._crop}" alt="label">
@@ -3146,15 +3236,18 @@ function srRender(){
       </table>
       ${(s._patient && srState.ptName && s._name && srState.ptName.trim().toLowerCase() !== String(s._name).trim().toLowerCase())
         ? `<div class="sr-warnbox">Magaca aad kor ku qortay kama mid aha kan diiwaanka. Mid dooro ka hor intaadan kaydin.</div>` : ""}
-      <label class="sr-lbl" style="margin-top:8px;">ID / Patient No</label>
-      <input class="input" value="${escapeHtml(s._id||"")}" placeholder="tusaale 51439"
-             oninput="srState.strips[${i}]._id=this.value; srState.strips[${i}]._idManual=true" onchange="srLookup(${i})">
-      <label class="sr-lbl" style="margin-top:8px;">Magaca bukaanka</label>
-      <input class="input" value="${escapeHtml(s._name||"")}" placeholder="Magaca oo buuxa"
-             oninput="srState.strips[${i}]._name=this.value; srState.strips[${i}]._nameManual=true; srReport();">
-      <label class="sr-lbl" style="margin-top:8px;">Sample No</label>
-      <input class="input" value="${escapeHtml(s._sample||"")}" placeholder="S/1382"
-             oninput="srState.strips[${i}]._sample=this.value; srState.strips[${i}]._sampleManual=true; srReport();">
+      ${(!s._name || !s._sample || srDev()) ? `
+        ${(!s._sample || srDev())? `<label class="sr-lbl" style="margin-top:8px;">Sample ID (summadda cassette-ka)</label>
+          <input class="input" value="${escapeHtml(s._sample||"")}" placeholder="tusaale S1611"
+                 oninput="srState.strips[${i}]._sample=this.value; srState.strips[${i}]._sampleManual=true;"
+                 onchange="srAutoId()">`:""}
+        ${(!s._name || srDev())? `<label class="sr-lbl" style="margin-top:8px;">Magaca bukaanka</label>
+          <input class="input" value="${escapeHtml(s._name||"")}" placeholder="Magaca oo buuxa"
+                 oninput="srState.strips[${i}]._name=this.value; srState.strips[${i}]._nameManual=true; srReport();">
+          <label class="sr-lbl" style="margin-top:8px;">BIS ID</label>
+          <input class="input" value="${escapeHtml(s._id||"")}" placeholder="tusaale 51474"
+                 oninput="srState.strips[${i}]._id=this.value; srState.strips[${i}]._idManual=true" onchange="srLookup(${i})">`:""}
+      ` : ""}
       ${s._patient? `<div class="sr-hint" style="color:#12805f">✓ Diiwaan: ${escapeHtml(s._patient.name||"")} · ${escapeHtml(s._patient.patient_number||"")}</div>`
                   : (s._id? `<div class="sr-hint" style="color:#9a6a06">Diiwaan lama helin — warqaddu way samaysmaysaa, bukaanka laguma xidhayo.</div>`:"")}
       ${srSpark(s)}
@@ -3162,10 +3255,12 @@ function srRender(){
       <div class="sr-vals">${vals}</div>
       ${(m.invalid && srDev())? `<div class="sr-hint" style="color:#b3261e">INVALID — standard curve ma shaqaynayso, qiimena lama galin.</div>`:""}
       ${(!m.invalid && m.uncertain)? `<div class="sr-warnbox">
-          ${srDev()? "Tayada akhriska lama hubo: "+escapeHtml(m.issues.join(", "))+"." : "Tayada akhriska lama hubo."}
-          <label style="display:flex; gap:8px; align-items:center; margin-top:6px; cursor:pointer;">
-            <input type="checkbox" ${s._confirmed? "checked":""} onchange="srConfirm(${i}, this.checked)">
-            <span>Waan hubiyay strip-ka gacanta</span></label>
+          ${srDev()
+            ? `Tayada akhriska lama hubo: ${escapeHtml(m.issues.join(", "))}.
+               <label style="display:flex; gap:8px; align-items:center; margin-top:6px; cursor:pointer;">
+                 <input type="checkbox" ${s._confirmed? "checked":""} onchange="srConfirm(${i}, this.checked)">
+                 <span>Horjoogaha ayaa eegay oo ansixiyay</span></label>`
+            : "Tayada lama hubo — horjoogaha ayaa dib u eegaya. Wax lagaa rabo ma jiro."}
         </div>`:""}
       ${srDev()? srDebug(s,i,m) : ""}
     </div>`;
@@ -3375,10 +3470,11 @@ async function srSave(){
         pdf_path: path, pdf_url: pub.publicUrl, created_by: by,
         raw: { panel:p.id, unit:p.unit, calibrated:!!p.calibrated, analytes:m.items, bands:s.bands,
                specimen:srVal("srSpec"), referred_by:srVal("srRef"), order_date:srVal("srOrderDate"),
-               dup_key: dupKey, qc_status: s._qc || null, cassette: ((p.curve||{}).cassette||{}).code || null,
+               sample_bound: !!s._sample, dup_key: dupKey, qc_status: s._qc || null, cassette: ((p.curve||{}).cassette||{}).code || null,
                px_per_slot: s._pxSlot || null, curve_valid: m.std.valid, curve: m.std.curve? {a:m.std.curve.a,b:m.std.curve.b,r2:m.std.curve.r2,n:m.std.curve.n} : null, standards_found: m.std.usable.length, noise: s.noise, focus: s.focus, brightness: s.brightness, quality_issues: m.issues, confirmed_by_staff: !!s._confirmed } });
       if(rErr) throw rErr;
       ok++;
+      srBindSample(s._sample, s._name, s._id, (s._patient||{}).code || (s._patient||{}).patient_number);
     }catch(e){ fail++; console.error("strip save failed", i, e); }
   }
   Swal.close(); btn.disabled = false;
