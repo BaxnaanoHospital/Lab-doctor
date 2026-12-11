@@ -2410,30 +2410,70 @@ function srRun(){
       {briMin:105, satMax:0.26, greenMax:10},
       {briMin:70, satMax:0.42, greenMax:24, minAspect:3.2, minThick:6, minLen:90}
     ];
-    let best = null;
+    const medOf = a => { if(!a.length) return 0; const b=a.slice().sort((x,y)=>x-y); return b[b.length>>1]; };
+    const runs = [];
     for(let vi=0; vi<variants.length; vi++){
       const f = analyzeStrips(imgData, Object.assign({chan:4, stepRel:gstep}, variants[vi]));
       if(!f.length) continue;
       const keep = srState.strips;
       srState.strips = f; srClassify();
-      let score = 0, mine = 0;
-      f.forEach(st=>{
-        if(st._type !== "match") return;
-        mine++;
-        const mm = srMeasure(st);
-        if(mm.std && mm.std.valid) score += 100 + (mm.std.usable.length||0) + (mm.issues.length? 0 : 5);
-        else if((st.bands||[]).length > 3) score += 1;
-      });
+      const mine = f.filter(st=>st._type === "match");
+      // the variant is judged on IMAGE quality only — never on whether the curve passes,
+      // so processing can't be tuned until a result looks good
+      let score = mine.length * 1000;
+      if(mine.length){
+        // how well the IMAGE resolves the physical pattern — nothing here looks at the
+        // standard curve, R², or whether a value comes out, so processing cannot be
+        // tuned until a result passes
+        // Does this segmentation reproduce the cassette's KNOWN bar geometry? The 11 slots
+        // are evenly spaced on the physical membrane, so a window cut in the right place
+        // puts the detected bars on that ladder. This looks at geometry only — not at the
+        // standard curve, R², gray values or any concentration.
+        const onGrid = mine.map(st=>{
+          const g = srGrid(st);
+          if(!g) return 0;
+          return g.slots.filter(pos => srNear(st.bands, pos, g.tol)).length;
+        });
+        score += Math.min(500, medOf(onGrid) * 90);
+        score += Math.min(150, medOf(mine.map(st=>(st.bands||[]).filter(b=>b.snr >= 5).length)) * 15);
+        score += Math.min(200, medOf(mine.map(st=>st.focus)) * 40);         // edge sharpness
+        score -= Math.min(200, medOf(mine.map(st=>st.noise)) * 10000);      // membrane noise
+        score -= Math.min(150, Math.abs(medOf(mine.map(st=>st.brightness)) - 180));
+        const L = mine.map(st=>st.h), mL = medOf(L) || 1;                   // one rack, one window size:
+        const spread = medOf(L.map(v=>Math.abs(v - mL))) / mL;              // a segmentation that
+        score -= Math.min(250, spread * 1200);                              // wanders is the wrong one
+      }
+      const vals = mine.map(st=>{ const mm = srMeasure(st);
+        return (mm.items||[]).map(it=>it.value); });
       srState.strips = keep;
-      if(!best || score > best.score) best = {found:f, score, vi};
-      if(mine && score >= 105*mine) break;            // already clean, no need to try more
+      runs.push({found:f, score:+score.toFixed(1), vi, n:mine.length, vals});
     }
+    runs.sort((a,b)=>b.score - a.score);
+    const best = runs[0] || null;
     let found = best ? best.found : [];
     srState._recovered = !!(best && best.vi > 0);
-    srState._passes = best ? best.vi + 1 : 0;
+    srState._passes = runs.length;
+    srState._variants = runs.map(r=>({v:r.vi, score:r.score, n:r.n}));
+    // if two acceptable variants disagree on a number beyond tolerance, that strip is
+    // not released automatically — it goes to the supervisor
+    srState._disagree = [];
+    if(best){
+      runs.slice(1).filter(r=>r.n === best.n).forEach(r=>{
+        r.vals.forEach((row,si)=> row.forEach((v,k)=>{
+          const a = best.vals[si] ? best.vals[si][k] : null;
+          if(a === null || a === undefined || v === null || v === undefined) return;
+          const m = Math.max(Math.abs(a), Math.abs(v));
+          if(m > 0 && Math.abs(a - v) / m > 0.25) srState._disagree.push(si);
+        }));
+      });
+    }
     found.forEach(f=>{ const old = srState.strips.find(o=>Math.abs(o.x-f.x)<12); if(old){ f._name=old._name; f._id=old._id; f._sample=old._sample; f._patient=old._patient; } });
     srState.strips = found;
     srClassify();
+    {
+      const mine = srState.strips.filter(st=>st._type === "match");
+      (srState._disagree||[]).forEach(si=>{ if(mine[si]) mine[si]._disagree = true; });
+    }
     document.getElementById("srCanvasCard").style.display = found.length ? "" : "none";
     if(!found.length){
       srStatus("Cassette lama helin sawirka — fadlan 2–3 kaasit sawir, iftiin siman, telefoonka kor toosan.");
@@ -2873,44 +2913,26 @@ function srSafeId(t){ return String(t||"").toUpperCase().replace(/[^A-Z0-9/\-]/g
 
 async function srResolve(sample){
   const q = srSafeId(sample); if(!q) return null;
-  const bare = q.replace(/^S[\s/]*/, "");
-  const digits = bare.replace(/\D/g, "");
-  // HMS patient codes are 7 digits, zero padded (0051410). A cassette labelled 51474
-  // is that patient; a short lab counter like 1596 pads to 0001596 and matches nobody.
-  const hms = digits ? digits.padStart(7, "0") : "";
-  try{ // 0. a sample number that was bound to a patient before
-    const r = await sb.from("lab_sample_patients").select("*").in("sample_id", [q, bare]).limit(1);
-    if(r.data && r.data.length)
-      return { name:r.data[0].patient_name, ref:r.data[0].patient_ref || null, src:"xidhiidhka sample-ka" };
-  }catch(e){}
+  // One server-side call does the whole chain with the service role:
+  //   sample binding (same run only) -> previous lab result -> patient registry -> HMS code.
+  // The browser key has no rights on lab_sample_patients or hms_patients, so no patient
+  // list can be read from the page; only one sample is ever answered.
   try{
-    // 1. this sample has been run here before -> reuse the patient that was recorded then
-    const r = await sb.from("lab_strip_tests").select("patient_name,patient_ref,sample_id,created_at")
-      .in("sample_id", [q, bare]).order("created_at", {ascending:false}).limit(1);
-    if(r.data && r.data.length && r.data[0].patient_name)
-      return { name:r.data[0].patient_name, ref:r.data[0].patient_ref || null, src:"taariikhda lab-ka" };
-  }catch(e){}
-  try{ // 2. patient registry, by patient number
-    for(const key of [bare, q]){
-      const r = await sb.from("patients").select("*").eq("patient_number", key).maybeSingle();
-      if(r.data) return { name:r.data.name, ref:r.data.patient_number, src:"diiwaanka bukaannada", patient:r.data };
-    }
-  }catch(e){}
-  try{ // 3. HMS registry, by the 7-digit code
-    for(const key of [hms, bare].filter(Boolean)){
-      const r = await sb.from("hms_patients").select("*").eq("code", key).maybeSingle();
-      if(r.data) return { name:(r.data.name||"").trim(), ref:r.data.code, src:"HMS", hms:r.data.code };
-    }
-  }catch(e){}
-  return null;
+    const {data, error} = await sb.functions.invoke("lab-link", {body:{action:"resolve", sample_id:q}});
+    if(error || !data || !data.found) return null;
+    if(data.stale) return { stale:true, name:data.name, ref:data.ref||null, age:data.age_days, src:data.src };
+    return { name:data.name, ref:data.ref||null, hms:data.hms||null, src:data.src };
+  }catch(e){ return null; }
 }
 // once a sample is tied to a patient, remember it so the same code never has to be resolved twice
-async function srBindSample(sample, name, ref, hms){
-  const id = srSafeId(sample); if(!id || !name) return;
+async function srBindSample(sample, name, ref, hms, testId){
+  const id = srSafeId(sample); if(!id || !name) return null;
   try{
-    await sb.from("lab_sample_patients").insert({ sample_id:id, patient_name:name, patient_ref:ref||null,
-      hms_code:hms||null, source:"strip reader", created_by:(state.session||{}).username||null });
-  }catch(e){ /* already bound, or offline */ }
+    const {data} = await sb.functions.invoke("lab-link", {body:{action:"bind", sample_id:id,
+      patient_name:name, patient_ref:ref||null, hms_code:hms||null, test_id:testId||null,
+      panel_id:(srState.panel||{}).id||null, created_by:(state.session||{}).username||null}});
+    return data || null;
+  }catch(e){ return null; }
 }
 
 async function srAutoId(){
@@ -2960,11 +2982,14 @@ async function srAutoId(){
     const s = o.s;
     if(!s._sample || s._patient || s._nameManual) continue;
     const hit = await srResolve(s._sample);
-    if(hit){
-      s._name = hit.name; s._src = hit.src;
+    if(hit && hit.stale){
+      s._stale = hit;                      // supervisor confirms, the bot does not
+      s._src = null; s._patient = null;
+    }else if(hit){
+      s._name = hit.name; s._src = hit.src; s._stale = null;
       if(hit.ref) s._id = hit.ref;
       s._patient = hit.patient || { name:hit.name, patient_number:hit.ref || "" };
-    }else{ s._src = null; s._patient = null; }
+    }else{ s._src = null; s._patient = null; s._stale = null; }
   }
   srRender();
 }
@@ -3050,6 +3075,8 @@ function srQCStatus(s, m){
     const r = (m.std && m.std.reason) || "";
     return /standard la helay|marker|R²/i.test(r) ? "rejected" : "nocal";
   }
+  if(s._disagree && !s._confirmed) return "manual";
+  if(s._stale && !s._nameManual) return "manual";
   if(m.issues && m.issues.length && !s._confirmed) return "manual";
   return "accepted";
 }
@@ -3234,6 +3261,13 @@ function srRender(){
         <tr><td>BIS ID</td><td>${escapeHtml(s._id||"—")}</td></tr>
         <tr><td>Cassette</td><td>${escapeHtml(((p||{}).curve||{}).cassette?.code || "la aqoonsaday")} · ${escapeHtml((p||{}).name||"")}</td></tr>
       </table>
+      ${s._stale? `<div class="sr-warnbox">Summaddan hore ayaa loo isticmaalay (${s._stale.age} maalmood ka hor:
+        ${escapeHtml(s._stale.name)}). Summadaha waa dib loo isticmaalaa, sidaas darteed si toos ah looma
+        qaadanayo — magaca bukaanka hoos ku xaqiiji.</div>` : ""}
+      ${s._bindConflict? `<div class="sr-warnbox">Summaddan maanta waxaa lagu xidhay
+        ${escapeHtml(s._bindConflict)}. Hubi inaadan isku dhufan laba bukaan.</div>` : ""}
+      ${s._disagree? `<div class="sr-warnbox">Laba hab oo sawir-farsamo ah qiime isku mid ah ma siinin —
+        natiijada si toos ah looma sii daynayo, horjoogaha ayaa eegaya.</div>` : ""}
       ${(s._patient && srState.ptName && s._name && srState.ptName.trim().toLowerCase() !== String(s._name).trim().toLowerCase())
         ? `<div class="sr-warnbox">Magaca aad kor ku qortay kama mid aha kan diiwaanka. Mid dooro ka hor intaadan kaydin.</div>` : ""}
       ${(!s._name || !s._sample || srDev()) ? `
@@ -3474,7 +3508,9 @@ async function srSave(){
                px_per_slot: s._pxSlot || null, curve_valid: m.std.valid, curve: m.std.curve? {a:m.std.curve.a,b:m.std.curve.b,r2:m.std.curve.r2,n:m.std.curve.n} : null, standards_found: m.std.usable.length, noise: s.noise, focus: s.focus, brightness: s.brightness, quality_issues: m.issues, confirmed_by_staff: !!s._confirmed } });
       if(rErr) throw rErr;
       ok++;
-      srBindSample(s._sample, s._name, s._id, (s._patient||{}).code || (s._patient||{}).patient_number);
+      const bind = await srBindSample(s._sample, s._name, s._id,
+        (s._patient||{}).code || (s._patient||{}).patient_number, id);
+      if(bind && bind.conflict) s._bindConflict = bind.existing;
     }catch(e){ fail++; console.error("strip save failed", i, e); }
   }
   Swal.close(); btn.disabled = false;
