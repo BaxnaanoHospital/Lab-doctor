@@ -2488,6 +2488,7 @@ function srRun(){
         ctx.stroke(); });
     });
     srRender();
+    srReadPanelCodes().then(ch=>{ if(ch) srRender(); });
     srAutoId();
     srStatus(found.length + " cassette ayaa la helay — magaca iyo ID-ga mid walba ku qor."
              + (srState._recovered ? "  (sawirka waa la saxay si otomaatig ah)" : ""));
@@ -2594,20 +2595,34 @@ function srMasterConc(panel, grayC){
   return null;
 }
 function srFitCurve(points){
-  // maps this cassette's measured signal onto the fixed gray_c scale
-  // using the anchor standards (205/170/135/100). Linear in log(signal).
+  // Maps this cassette's measured signal onto the fixed gray_c scale using the anchor
+  // calibrators (205/170/135/100). Linear in log(signal), fitted by WEIGHTED least
+  // squares: the uncertainty of a log-signal measurement scales as 1/SNR, so each
+  // calibrator is weighted by SNR^2. A faint calibrator still counts, but it no longer
+  // drags the line the way a strong one does. This is the standard treatment of
+  // heteroscedastic calibration data, not a way to force a fit.
   const pts = points.filter(p=>p.x>0 && p.y>0);
   if(pts.length < 2) return null;
   const X = pts.map(p=>Math.log10(p.x)), Y = pts.map(p=>p.y);
-  const n = X.length, mx = X.reduce((a,b)=>a+b,0)/n, my = Y.reduce((a,b)=>a+b,0)/n;
+  const W = pts.map(p=>{
+    const snr = (p.snr === null || p.snr === undefined) ? 10 : Math.max(1, Math.min(100, p.snr));
+    return snr * snr;
+  });
+  const sw = W.reduce((a,b)=>a+b,0);
+  const mx = X.reduce((a,v,i)=>a+v*W[i],0)/sw, my = Y.reduce((a,v,i)=>a+v*W[i],0)/sw;
   let sxy=0, sxx=0, syy=0;
-  for(let i=0;i<n;i++){ sxy+=(X[i]-mx)*(Y[i]-my); sxx+=(X[i]-mx)**2; syy+=(Y[i]-my)**2; }
+  for(let i=0;i<X.length;i++){
+    sxy += W[i]*(X[i]-mx)*(Y[i]-my);
+    sxx += W[i]*(X[i]-mx)**2;
+    syy += W[i]*(Y[i]-my)**2;
+  }
   if(sxx === 0) return null;
   const b = sxy/sxx, a = my - b*mx;
   const r2 = syy>0 ? +((sxy*sxy)/(sxx*syy)).toFixed(4) : 1;
-  return { model:"signal->gray_c", a:+a.toFixed(4), b:+b.toFixed(4), r2, n,
-           grayC: x => (x>0 ? a + b*Math.log10(x) : null) };
+  return { model:"signal->gray_c (weighted)", a:+a.toFixed(4), b:+b.toFixed(4), r2, n:pts.length,
+           weighted:true, grayC: x => (x>0 ? a + b*Math.log10(x) : null) };
 }
+
 function srStandards(s){
   const p = srState.panel;
   const defs = (p && p.standards) || [];
@@ -2619,8 +2634,13 @@ function srStandards(s){
     if(d.slot && grid) return {...d, pos: grid.slots[d.slot-1], band: srSlotBand(s, grid, d.slot)};
     return {...d, band:null};
   });
-  const usable = found.filter(f=>f.band && f.gray_c !== null && f.gray_c !== undefined);
-  const curve = srFitCurve(usable.map(f=>({x:f.band.area, y:f.gray_c})));
+  let usable = found.filter(f=>f.band && f.gray_c !== null && f.gray_c !== undefined);
+  // a calibrator whose own band sits at the noise floor was not measured at all; using it
+  // as an anchor corrupts the line. Drop it only while at least three anchors remain.
+  const req0 = (p?.curve?.min_standards) ?? 3;
+  const solid = usable.filter(f=>(f.band.snr ?? 99) >= 3);
+  if(solid.length >= req0 && solid.length < usable.length) usable = solid;
+  const curve = srFitCurve(usable.map(f=>({x:f.band.area, y:f.gray_c, snr:f.band.snr})));
   const req = (p?.curve?.min_standards) ?? 3;
   const minR2 = (p?.curve?.min_r2) ?? 0.95;
   let monotonic = true;
@@ -2969,6 +2989,60 @@ function srSetVal(i, idx, v){
   if(badge){ const m=s._m; badge.className = "sr-pill " + (m.invalid? "sr-inv" : (m.ready? "sr-neg":"sr-weak"));
     badge.textContent = m.invalid? "INVALID" : (m.ready? "Diyaar" : (m.complete? "Hubi" : "Qiime maqan")); }
 }
+/* ---------- the printed panel code (43AL / 74EK) at the far end of the cassette ---------- */
+function srCodeCrop(s){
+  try{
+    const src = srState.clean || document.getElementById("srCanvas");
+    const bx = s.bx ?? s.x, by = s.by ?? s.y, bw = s.bw ?? s.w, bh = s.bh ?? s.h;
+    let x,y,w,h;
+    if(s.horiz){
+      w = Math.round(bw*0.30); x = Math.min(src.width-2, bx + bw - Math.round(bw*0.02));
+      w = Math.min(w, src.width - x);
+      y = Math.max(0, by - Math.round(bh*0.8)); h = Math.min(src.height - y, Math.round(bh*2.6));
+    }else{
+      h = Math.round(bh*0.30); y = Math.max(0, by - h);
+      w = Math.min(src.width, Math.round(bw*2.6)); x = Math.max(0, bx - Math.round(bw*0.8));
+      h = Math.min(h, src.height - y);
+    }
+    if(w < 8 || h < 8) return "";
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    c.getContext("2d").drawImage(src, x, y, w, h, 0, 0, w, h);
+    if(!s.horiz) return c.toDataURL("image/jpeg", 0.9);
+    // on a cassette lying across the photo the code reads top-to-bottom: stand it upright
+    const r = document.createElement("canvas"); r.width = h; r.height = w;
+    const rc = r.getContext("2d");
+    rc.translate(r.width/2, r.height/2); rc.rotate(-Math.PI/2);
+    rc.drawImage(c, -w/2, -h/2);
+    return r.toDataURL("image/jpeg", 0.9);
+  }catch(e){ return ""; }
+}
+async function srReadPanelCodes(){
+  const mine = srState.strips.map((s,i)=>({s,i})).filter(o=>o.s._type === "match" && !o.s._codeRead);
+  if(!mine.length) return false;
+  const imgs = mine.map(o=>({ n:o.i, b64:(srCodeCrop(o.s)||"").split(",")[1] })).filter(x=>x.b64);
+  if(!imgs.length) return false;
+  let changed = false;
+  const chunks = []; for(let i=0;i<imgs.length;i+=6) chunks.push(imgs.slice(i,i+6));
+  const res = await Promise.all(chunks.map(async ch=>{
+    try{
+      const {data, error} = await sb.functions.invoke("lab-ai", {body:{mode:"ocr_code", images:ch}});
+      return (!error && data && Array.isArray(data.reads)) ? data.reads : [];
+    }catch(e){ return []; }
+  }));
+  res.flat().forEach(r=>{
+    const st = srState.strips[Number(r.n)]; if(!st) return;
+    st._codeRead = true;
+    const code = srSafeId(r.text);
+    const conf = (typeof r.confidence === "number") ? r.confidence : 0.6;
+    if(!code || conf < 0.6) return;
+    const pl = (srState.panels||[]).find(x=>
+      String((x.curve||{}).cassette_code||"").toUpperCase() === code ||
+      String(x.panel_code||"") === code.replace(/[^0-9]/g,""));
+    if(pl){ st._panel = pl; st._panelWhy = "summadda cassette-ka: " + code; st._code = code; changed = true; }
+  });
+  return changed;
+}
+
 /* ---------- the bot reads the handwritten sample code and finds the patient ---------- */
 function srSafeId(t){ return String(t||"").toUpperCase().replace(/[^A-Z0-9/\-]/g,"").slice(0,16); }
 
@@ -3353,7 +3427,8 @@ function srRender(){
         <tr><td>Bukaan</td><td>${s._name? `<b>${escapeHtml(s._name)}</b>${s._src? ` <small class="sr-det">(${escapeHtml(s._src)})</small>`:""}`
                 : `<span style="color:#9a6a06">lama helin — hoos ku qor</span>`}</td></tr>
         <tr><td>BIS ID</td><td>${escapeHtml(s._id||"—")}</td></tr>
-        <tr><td>Baaritaan</td><td>${escapeHtml(pp.name||"—")}${pp.panel_code? " · Panel "+escapeHtml(pp.panel_code):""}</td></tr>
+        <tr><td>Baaritaan</td><td>${escapeHtml(pp.name||"—")}${pp.panel_code? " · Panel "+escapeHtml(pp.panel_code):""}${
+          s._panelWhy? ` <small class="sr-det">(${escapeHtml(s._panelWhy)})</small>`:""}</td></tr>
       </table>
       ${s._suggest? `<div class="sr-warnbox">
         Summadda <b>${escapeHtml(s._sample||"")}</b> waxay u egtahay
