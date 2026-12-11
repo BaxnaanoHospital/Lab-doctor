@@ -3529,8 +3529,10 @@ async function srPdfBlobOf(node){
 async function srSave(){
   if(!srState.strips.length || !srState.panel) return;
   const p = srState.panel, by = state.session.doctor_name || state.session.username;
-  const bad = srState.strips.filter(s=>{ const m=s._m||srMeasure(s); return !m.ready; }).length;
-  const noName = srState.strips.filter(s=>!(s._name||"").trim()).length;
+  // cassettes of another type are not "failures" — they were never part of this panel
+  const mine = srState.strips.filter(s=>s._type === "match");
+  const bad = mine.filter(s=>{ const m=s._m||srMeasure(s); return !m.ready; }).length;
+  const noName = mine.filter(s=>!(s._name||"").trim()).length;
   if(bad || noName){
     const go = await Swal.fire({icon:"warning", title:"Qaar lama kaydin karo",
       html:`${bad? bad+" strip: INVALID, qiime maqan, ama xaqiijin u baahan<br>":""}${noName? noName+" strip: magac ma leh":""}
@@ -3539,8 +3541,10 @@ async function srSave(){
     if(!go.isConfirmed) return;
   }
   const btn = document.getElementById("srSave"); btn.disabled = true;
-  Swal.fire({title:"Waa la kaydinayaa…", allowOutsideClick:false, didOpen:()=>Swal.showLoading()});
-  let ok=0, fail=0, skip=0;
+  const todo = srState.strips.filter(s=>{ const m=s._m||srMeasure(s);
+    return m.ready && (s._name||"").trim(); }).length;
+  Swal.fire({title:`Waa la kaydinayaa… (0/${todo})`, allowOutsideClick:false, didOpen:()=>Swal.showLoading()});
+  let ok=0, fail=0, skip=0; const errs=[];
   for(let i=0;i<srState.strips.length;i++){
     const s = srState.strips[i], m = s._m || srMeasure(s);
     if(!m.ready || !(s._name||"").trim()){ skip++; continue; }
@@ -3568,7 +3572,11 @@ async function srSave(){
       }
       if(upErr) throw upErr;
       const {data:pub} = sb.storage.from(PDF_BUCKET).getPublicUrl(path);
-      const resultLine = m.items.map(it=>`${it.name}: ${it.value.toFixed(2)} ${p.unit||""} (R${it.range} ${it.label})`).join("; ");
+      const resultLine = m.items.map(it=>{
+        if(it.value === null || it.value === undefined) return `${it.name}: xariiq lama arkin`;
+        const cls = (it.range === null || it.range === undefined) ? "" : ` (R${it.range} ${it.label||""})`;
+        return `${it.name}: ${Number(it.value).toFixed(2)} ${p.unit||""}${cls}`.replace(/\s+/g," ").trim();
+      }).join("; ");
       const refLine = (p.ranges||[]).map(r=>`${r.r}: ${r.max===null||r.max===undefined? "≥"+r.min : (r.min? r.min+"–<"+r.max : "<"+r.max)} ${r.label}`).join(" | ");
 
       const pdfId = genId("PDF");
@@ -3601,15 +3609,25 @@ async function srSave(){
                px_per_slot: s._pxSlot || null, curve_valid: m.std.valid, curve: m.std.curve? {a:m.std.curve.a,b:m.std.curve.b,r2:m.std.curve.r2,n:m.std.curve.n} : null, standards_found: m.std.usable.length, noise: s.noise, focus: s.focus, brightness: s.brightness, quality_issues: m.issues, confirmed_by_staff: !!s._confirmed } });
       if(rErr) throw rErr;
       ok++;
-      const bind = await srBindSample(s._sample, s._name, s._id,
-        (s._patient||{}).code || (s._patient||{}).patient_number, id);
-      if(bind && bind.conflict) s._bindConflict = bind.existing;
-    }catch(e){ fail++; console.error("strip save failed", i, e); }
+      Swal.update({title:`Waa la kaydinayaa… (${ok}/${todo})`});
+      try{
+        const bind = await srBindSample(s._sample, s._name, s._id,
+          (s._patient||{}).code || (s._patient||{}).patient_number, pdfId);
+        if(bind && bind.conflict) s._bindConflict = bind.existing;
+      }catch(e){ /* the result is already saved; remembering the sample is a bonus */ }
+    }catch(e){
+      fail++;
+      const why = (e && (e.message || e.error_description || e.error)) || String(e);
+      errs.push(`Strip ${i+1}: ${String(why).slice(0,120)}`);
+      console.error("strip save failed", i, e);
+    }
   }
   Swal.close(); btn.disabled = false;
   const msg = `${ok} la kaydiyay` + (skip? `, ${skip} la dhaafay` : "") + (fail? `, ${fail} guuldarro` : "");
-  if(fail) Swal.fire({icon: ok? "warning":"error", title: msg});
-  else toast("success", msg);
+  srStatus(msg);
+  if(fail) Swal.fire({icon: ok? "warning":"error", title: msg,
+    html: errs.map(x=>`<div style="font-size:12px;text-align:left">${escapeHtml(x)}</div>`).join("")});
+  else Swal.fire({icon:"success", title: msg, timer:2200, showConfirmButton:false});
 }
 
 
