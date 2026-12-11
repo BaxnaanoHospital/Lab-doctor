@@ -791,16 +791,6 @@ table.data-table tr:hover td{background:#FAFAFC;}
           </div>
         </div>
         <div class="sr-row" style="margin-top:12px;">
-          <div style="flex:1.4; min-width:200px;">
-            <label class="sr-lbl">Magaca bukaanka</label>
-            <input class="input" id="srPtName" placeholder="Magaca oo buuxa" oninput="srApplyPatient()">
-          </div>
-          <div style="flex:1; min-width:140px;">
-            <label class="sr-lbl">BIS ID</label>
-            <input class="input" id="srPtId" placeholder="tusaale 51611" oninput="srApplyPatient()" onchange="srApplyPatient(true)">
-          </div>
-        </div>
-        <div class="sr-row" style="margin-top:12px;">
           <div style="flex:1.2; min-width:210px;">
             <input type="file" id="srCam" accept="image/*" capture="environment" style="display:none">
             <input type="file" id="srFile" accept="image/*" style="display:none">
@@ -2498,7 +2488,6 @@ function srRun(){
         ctx.stroke(); });
     });
     srRender();
-    srApplyPatient(!!srState.ptId);
     srAutoId();
     srStatus(found.length + " cassette ayaa la helay — magaca iyo ID-ga mid walba ku qor."
              + (srState._recovered ? "  (sawirka waa la saxay si otomaatig ah)" : ""));
@@ -2670,6 +2659,30 @@ function srClassify(){
       s._type = (srState.families.length <= 1) ? "match" : "unset";
     }
   });
+  // No saved signature and several cassette colours in one photo? Don't ask — measure.
+  // Only the right cassette puts its bars on this panel's 11-slot ladder, so the family
+  // whose strips actually fit the known geometry is the panel's cassette.
+  if(!ref && srState.families.length > 1){
+    const fit = srState.strips.map(st=>{
+      if(st.rg === null || st.rg === undefined) return 0;
+      const g = srGrid(st);
+      return g ? g.slots.filter(pos => srNear(st.bands, pos, g.tol)).length : 0;
+    });
+    // every cassette of the right family has to fit, so the family is scored by its
+    // WORST strip, not its average: one lucky strip cannot carry a wrong family
+    const fams = srState.families.map(f=>{
+      const idx = srState.strips.map((st,i)=> (st.rg!==null && st.rg>=f.lo-1e-9 && st.rg<=f.hi+1e-9) ? i : -1).filter(i=>i>=0);
+      return { f, idx, fit: idx.length ? Math.min(...idx.map(i=>fit[i])) : 0 };
+    }).sort((a,b)=> (b.fit - a.fit) || (b.idx.length - a.idx.length));
+    const top = fams[0], next = fams[1];
+    if(top && top.fit >= 4 && (!next || top.fit >= next.fit + 1)){
+      srState.strips.forEach((st,i)=>{ st._type = top.idx.includes(i) ? "match" : "other"; });
+      srState._autoFamily = { rg: top.f.mid, fit: top.fit, n: top.idx.length };
+      srSaveCassetteAuto(top.f.mid);          // remembered, so it is never worked out again
+      srState._refMiss = false;
+      return;
+    }
+  }
   // a saved signature that matches nothing (different light, different box) must not
   // silently throw the whole rack away — fall back to asking once more
   if(ref && srState.strips.length && !srState.strips.some(x=>x._type === "match")){
@@ -2695,6 +2708,14 @@ function srTypeBanner(){
     Sawirka wuxuu leeyahay cassette nooc ka badan. <b>Riix "Kan waa ${escapeHtml((p||{}).name||"")}"</b>
     strip-ka saxda ah — hal mar ayaa la doortaa, ka dibna si toos ah ayuu u garanayaa.</div>`;
 }
+async function srSaveCassetteAuto(mid){
+  const p = srState.panel; if(!p || (p.curve||{}).cassette) return;
+  const curve = Object.assign({}, p.curve||{});
+  curve.cassette = { rg:+mid, tol:0.06, code:"", auto:true, saved_at:new Date().toISOString() };
+  p.curve = curve;                      // used immediately, even if the write below fails
+  try{ await sb.from("lab_strip_panels").update({curve, updated_at:new Date().toISOString()}).eq("id", p.id); }
+  catch(e){}
+}
 async function srPickCassette(i){
   const p = srState.panel, s = srState.strips[i];
   if(!p || !s || s.rg === null || s.rg === undefined) return;
@@ -2710,7 +2731,7 @@ async function srPickCassette(i){
   if(error){ Swal.fire({icon:"error", title:"Lama kaydin", text:error.message}); return; }
   p.curve = curve;
   srState.strips.forEach(x=>{ x._crop = x._crop; });
-  srClassify(); srApplyPatient(true); srRender();
+  srClassify(); srRender();
   toast("success","Nooca cassette-ka waa la kaydiyay — mar dambe si toos ah ayuu u garanayaa");
 }
 async function srForgetCassette(){
@@ -2952,10 +2973,19 @@ async function srAutoId(){
       const boost = await srLabelBoost(o.s._crop);       // contrast-stretched second pass
       if(boost) images.push({ n:o.i, b64:boost });
     }
+    // small batches: 11 cassettes x 2 passes in one request overruns the model's answer
+    const chunks = [];
+    for(let i=0; i<images.length; i+=6) chunks.push(images.slice(i, i+6));
+    const results = await Promise.all(chunks.map(async ch=>{
+      try{
+        const {data, error} = await sb.functions.invoke("lab-ai", {body:{mode:"ocr", images:ch}});
+        return (!error && data && Array.isArray(data.reads)) ? data.reads : [];
+      }catch(e){ return []; }
+    }));
+    const data = { reads: results.flat() };
     if(images.length){
       try{
-        const {data, error} = await sb.functions.invoke("lab-ai", {body:{mode:"ocr", images}});
-        if(!error && data && Array.isArray(data.reads)){
+        if(Array.isArray(data.reads)){
           const byStrip = {};
           data.reads.forEach(r=>{
             const n = Number(r.n), txt = srSafeId(r.text);
@@ -3301,6 +3331,7 @@ function srRender(){
       ${(s._patient && srState.ptName && s._name && srState.ptName.trim().toLowerCase() !== String(s._name).trim().toLowerCase())
         ? `<div class="sr-warnbox">Magaca aad kor ku qortay kama mid aha kan diiwaanka. Mid dooro ka hor intaadan kaydin.</div>` : ""}
       ${(!s._name || !s._sample || srDev()) ? `
+        <div class="sr-hint" style="margin-top:6px">Cassette-kan qofkiisa gaarka ah:</div>
         ${(!s._sample || srDev())? `<label class="sr-lbl" style="margin-top:8px;">Sample ID (summadda cassette-ka)</label>
           <input class="input" value="${escapeHtml(s._sample||"")}" placeholder="tusaale S1611"
                  oninput="srState.strips[${i}]._sample=this.value; srState.strips[${i}]._sampleManual=true;"
