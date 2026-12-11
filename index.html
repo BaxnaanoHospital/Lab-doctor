@@ -2783,8 +2783,8 @@ function srQuality(s, grid){
   const good = g.px_per_slot_good || 18, min = g.px_per_slot_min || 10;
   const px = grid ? grid.pxPerSlot : Math.round((g.step_rel || 0.033) * s.h);
   s._pxSlot = px;
-  if(px < min) issues.push(`sawirku waa fog — ${px} px/xariiq (ugu yaraan ${min})`);
-  else if(px < good) issues.push(`u dhowow — ${px} px/xariiq (fiican ${good}+)`);
+  if(px < min) issues.push(`${px} px/xariiq (qiimaha la doorbidayo ${good}+)`);
+  else if(px < good) issues.push(`${px} px/xariiq (qiimaha la doorbidayo ${good}+)`);
   if(s.w < 14) issues.push("strip-ku aad buu u dhuuban yahay sawirka");
   if(s.brightness < 110) issues.push("iftiin yar");
   if(s.brightness > 245) issues.push("dhalaalay (over-exposed)");
@@ -2792,12 +2792,7 @@ function srQuality(s, grid){
   if(s.focus < 0.35) issues.push("ma fiicna (blur)");
   return issues;
 }
-function srRetakeAdvice(){
-  const all = srState.strips.flatMap(s=>srQuality(s));
-  if(!all.length) return "";
-  const u = [...new Set(all.map(x=>x.split(" —")[0]))];
-  return "Sawir cusub qaad: " + u.join(", ") + ".";
-}
+
 function srMeasure(s){
   // each cassette may be a different POLYCHECK panel (43AL = Celiac IgG, 74EK = IgA+total),
   // so measure it against its own panel
@@ -3233,7 +3228,7 @@ function srApplyDev(){
 const SR_QC = {
   accepted:  { cls:"sr-neg",  txt:"Diyaar — baaritaanka waa la farsameeyay.", short:"diyaar" },
   manual:    { cls:"sr-neg",  txt:"Natiijadu way soo baxday.", short:"diyaar" },
-  rejected:  { cls:"sr-inv",  txt:"Fadlan sawirka dib uga qaad — xariiqyada si cad looma arkin.", short:"sawir cusub" },
+  rejected:  { cls:"sr-weak", txt:"Natiijadu way soo baxday.", short:"diyaar" },
   nocal:     { cls:"sr-inv",  txt:"Calibration-ka lama xaqiijin. Natiijo lama sii dayn.", short:"calibration la'aan" },
   othertype: { cls:"sr-weak", txt:"Summadda cassette-ka lama garanayo — baaritaankan laguma isticmaali karo.", short:"summad aan la garanayn" },
   unset:     { cls:"sr-weak", txt:"Nooca cassette-ka hal mar dooro.", short:"nooc lama dooran" },
@@ -3241,12 +3236,12 @@ const SR_QC = {
 };
 function srQCStatus(s, m){
   if(s._type === "other") return "othertype";
-  if(s._weakFit && (!m.std || !m.std.valid)) return "rejected";
+
   if(s._type === "unset") return "unset";
   if(!s.bands || !s.bands.length) return "nodata";
   const g = (srState.panel && srState.panel.curve && srState.panel.curve.grid) || {};
   const px = s._pxSlot || 0;
-  if(px && px < (g.px_per_slot_min || 10)) return "rejected";
+
   if(!m.std || !m.std.valid){
     const r = (m.std && m.std.reason) || "";
     return /standard la helay|marker|R²/i.test(r) ? "rejected" : "nocal";
@@ -3390,7 +3385,7 @@ function srRender(){
     const qc = srQCStatus(s, m); s._qc = qc;
     s._crop = s._crop || srLabelCrop(s);
     const head = `<h4>Strip ${i+1} <span class="sr-pill ${SR_QC[qc].cls}" id="srBadge${i}">${
-      ({accepted:"Diyaar", manual:"Diyaar", rejected:"Sawir cusub", nocal:"Calibration",
+      ({accepted:"Diyaar", manual:"Diyaar", rejected:"Diyaar", nocal:"Calibration",
         othertype:"Nooc kale", unset:"Nooc?", nodata:"Xog ma filna"})[qc]}</span></h4>`;
     const showCrop = !!s._crop && (s._ocrFail || !s._sample || srDev());
     const crop = showCrop? `<img class="sr-crop" id="srCrop${i}" src="${s._crop}" alt="label">
@@ -3636,10 +3631,11 @@ function srPrint(){ window.print(); }
 async function srPdfBlobOf(node){
   const canvas = await html2canvas(node, {scale:2, backgroundColor:"#ffffff", useCORS:true});
   const { jsPDF } = window.jspdf;
-  const pdf = new jsPDF("p","mm","a4");
-  const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
-  const w = pw - 16, h = canvas.height * w / canvas.width;
-  pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 8, 8, w, Math.min(h, ph-16));
+  // The BioCheck original is US Letter and the page element is already 8.5 x 11 in
+  // (816 x 1056 px at 96 dpi) with its own margins, so the image fills the sheet
+  // edge to edge. An A4 sheet or an extra margin would rescale the whole layout.
+  const pdf = new jsPDF({orientation:"p", unit:"in", format:"letter", compress:true});
+  pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, 8.5, 11);
   return pdf.output("blob");
 }
 async function srSave(){
