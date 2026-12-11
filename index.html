@@ -2690,8 +2690,13 @@ function srClassify(){
       const f = srFitFor(st, pl);
       if(!best || f > best.fit) best = { pl, fit: f };
     });
-    if(best && best.fit >= 4){ st._panel = best.pl; st._fit = best.fit; st._type = "match"; }
-    else { st._panel = null; st._fit = best ? best.fit : 0; st._type = "other"; }
+    st._fit = best ? best.fit : 0;
+    st._panel = best ? best.pl : (srState.panel || null);
+    // A cassette is NEVER called "another type" just because the photo read poorly.
+    // Only the printed panel code can say that (see srReadPanelCodes). Everything else
+    // is measured, and a weak read is reported as a QUALITY problem, with a reason.
+    st._type = "match";
+    st._weakFit = st._fit < 4;
   });
   // Several POLYCHECK Celiac cassettes share the same 11-slot geometry, so geometry says
   // "this is measurable" but not WHICH panel. Within one photo the cassette colours are
@@ -3038,7 +3043,12 @@ async function srReadPanelCodes(){
     const pl = (srState.panels||[]).find(x=>
       String((x.curve||{}).cassette_code||"").toUpperCase() === code ||
       String(x.panel_code||"") === code.replace(/[^0-9]/g,""));
-    if(pl){ st._panel = pl; st._panelWhy = "summadda cassette-ka: " + code; st._code = code; changed = true; }
+    st._code = code;
+    if(pl){ st._panel = pl; st._panelWhy = "summadda cassette-ka: " + code;
+            st._type = "match"; st._weakFit = false; changed = true; }
+    else if(conf >= 0.8){        // a code we can read, that belongs to no configured panel
+      st._type = "other"; st._panelWhy = "summad aan la qeexin: " + code; changed = true;
+    }
   });
   return changed;
 }
@@ -3225,12 +3235,13 @@ const SR_QC = {
   manual:    { cls:"sr-neg",  txt:"Natiijadu way soo baxday.", short:"diyaar" },
   rejected:  { cls:"sr-inv",  txt:"Fadlan sawirka dib uga qaad — xariiqyada si cad looma arkin.", short:"sawir cusub" },
   nocal:     { cls:"sr-inv",  txt:"Calibration-ka lama xaqiijin. Natiijo lama sii dayn.", short:"calibration la'aan" },
-  othertype: { cls:"sr-weak", txt:"Cassette-kan waa nooc kale — baaritaankan laguma isticmaali karo.", short:"nooc kale" },
+  othertype: { cls:"sr-weak", txt:"Summadda cassette-ka lama garanayo — baaritaankan laguma isticmaali karo.", short:"summad aan la garanayn" },
   unset:     { cls:"sr-weak", txt:"Nooca cassette-ka hal mar dooro.", short:"nooc lama dooran" },
   nodata:    { cls:"sr-inv",  txt:"Xog ma filna — xariiq lama helin.", short:"xog ma filna" }
 };
 function srQCStatus(s, m){
   if(s._type === "other") return "othertype";
+  if(s._weakFit && (!m.std || !m.std.valid)) return "rejected";
   if(s._type === "unset") return "unset";
   if(!s.bands || !s.bands.length) return "nodata";
   const g = (srState.panel && srState.panel.curve && srState.panel.curve.grid) || {};
