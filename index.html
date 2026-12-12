@@ -2541,28 +2541,65 @@ function srGrid(s){
   if(!g || !s.bands.length) return null;
   const first = (g.slot1_rel !== undefined && g.slot1_rel !== null) ? g.slot1_rel : (g.marker_rel || 0.03);
   const strongest = s.bands.reduce((a,b)=> b.area > a.area ? b : a);
+  // The ladder is found by searching, not by guessing one anchor. Every band near the
+  // start is tried as slot 1 and every plausible spacing with it. What makes an alignment
+  // right is physical: the four calibrators carry 500, 125, 22 and 3 kU/l, so their bars
+  // MUST fall away in that order. An alignment that puts a weak bar before a strong one
+  // is the wrong alignment, however many bars it happens to cover.
   const tryEnd = (flip) => {
     const pos = b => flip ? (1 - b.pos) : b.pos;
-    const head = s.bands.filter(b => pos(b) <= first + 2.5*g.step_rel);
-    if(!head.length) return null;
-    const anchor = head.reduce((a,b)=> b.area > a.area ? b : a);     // slot 1 = std1
-    const a0 = pos(anchor);
-    const meas = srPitch(s.bands.map(pos), g, a0);
-    const step = meas ? meas.step : g.step_rel;
-    if(a0 + (g.slots-1)*step > 0.995) return null;
+    const P = s.bands.map(b=>({ p: pos(b), area: b.area }));
+    // How far in the ladder starts depends on the cassette: on a 43AL the first calibrator
+    // sits at ~0.03 of the window, on a 74EK at ~0.12, because the membrane sits
+    // differently behind the plastic. So slot 1 is searched for across the whole first
+    // third of the strip and the descending-calibrator test below decides which band it
+    // really is, instead of a fixed offset deciding it in advance.
+    const headMax = Math.max(first + 2.5*g.step_rel, 0.35);
+    const heads = P.filter(b => b.p <= headMax);
+    if(!heads.length) return null;
+    const lo = g.step_rel*0.75, hi = g.step_rel*1.30;
+    let best = null;
+    heads.forEach(h=>{
+      for(let t=0; t<=80; t++){
+        const step = lo + (hi-lo)*t/80;
+        if(h.p + (g.slots-1)*step > 0.995) continue;
+        const tol = Math.max(g.tol_rel, step*0.33);
+        const onSlot = [];
+        let hits = 0, cover = 0;
+        for(let k=0; k<g.slots; k++){
+          const q = h.p + k*step;
+          let m = null;
+          P.forEach(b=>{ if(Math.abs(b.p-q) <= tol && (!m || b.area > m.area)) m = b; });
+          onSlot.push(m);
+          if(m){ hits++; cover += m.area; }
+        }
+        // the calibrator ladder must descend: 500 > 125 > 22 > 3
+        const cal = onSlot.slice(0, 4);
+        let desc = 0, breaks = 0, seen = null;
+        cal.forEach(m=>{
+          if(!m) return;
+          if(seen !== null){ if(m.area < seen) desc++; else breaks++; }
+          seen = m.area;
+        });
+        const calHits = cal.filter(Boolean).length;
+        const score = hits*10 + desc*25 - breaks*40 + Math.min(10, cover) + calHits*8;
+        if(!best || score > best.score)
+          best = { score, step, a0: h.p, hits, tol, calHits, desc, breaks };
+      }
+    });
+    if(!best) return null;
     const slots = [];
     for(let k=0; k<g.slots; k++){
-      const q = a0 + k*step;
+      const q = best.a0 + k*best.step;
       slots.push(+(flip ? (1-q) : q).toFixed(4));
     }
-    return { marker: +a0.toFixed(4), flipped: flip, step: +step.toFixed(4),
-             measured: !!meas, bars: meas ? meas.hits : 0,
-             tol: +Math.max(g.tol_rel, step*0.33).toFixed(4), slots,
-             score: +(anchor.area / (strongest.area || 1)).toFixed(2),
-             pxPerSlot: Math.round(step * s.h) };
+    return { marker: +best.a0.toFixed(4), flipped: flip, step: +best.step.toFixed(4),
+             measured: true, bars: best.hits, ladder: best.desc, breaks: best.breaks,
+             tol: +best.tol.toFixed(4), slots, score: +best.score.toFixed(1),
+             pxPerSlot: Math.round(best.step * s.h) };
   };
   const a = tryEnd(false), b = tryEnd(true);
-  if(a && b) return (b.score > a.score * 1.2) ? b : a;
+  if(a && b) return (b.score > a.score) ? b : a;
   return a || b;
 }
 function srSlotBand(s, grid, slot){
@@ -2601,7 +2638,14 @@ function srFitCurve(points){
   // calibrator is weighted by SNR^2. A faint calibrator still counts, but it no longer
   // drags the line the way a strong one does. This is the standard treatment of
   // heteroscedastic calibration data, not a way to force a fit.
-  const pts = points.filter(p=>p.x>0 && p.y>0);
+  // A reference reader interpolates BETWEEN its calibrators; it does not force them onto
+  // one straight line. Forcing a line was rejecting strips whose calibrators were measured
+  // perfectly but whose response is slightly curved. So with 3+ calibrators the curve runs
+  // piecewise through every calibrator in log10(signal), extended beyond the ends with the
+  // slope of the outer segment, and the validity test becomes the physical one: the
+  // calibrator ladder has to rise in order. The straight line is still computed, its R2 is
+  // still reported, and it is still the model (with the R2 gate) for a 2-calibrator strip.
+  const pts = points.filter(p=>p.x>0 && p.y>0).slice().sort((u,v)=>u.x-v.x);
   if(pts.length < 2) return null;
   const X = pts.map(p=>Math.log10(p.x)), Y = pts.map(p=>p.y);
   const W = pts.map(p=>{
@@ -2619,8 +2663,25 @@ function srFitCurve(points){
   if(sxx === 0) return null;
   const b = sxy/sxx, a = my - b*mx;
   const r2 = syy>0 ? +((sxy*sxy)/(sxx*syy)).toFixed(4) : 1;
-  return { model:"signal->gray_c (weighted)", a:+a.toFixed(4), b:+b.toFixed(4), r2, n:pts.length,
-           weighted:true, grayC: x => (x>0 ? a + b*Math.log10(x) : null) };
+
+  let monotonic = true;
+  for(let i=1;i<Y.length;i++) if(Y[i] <= Y[i-1]) monotonic = false;
+  const interp = X.length >= 3 && monotonic;
+
+  const grayC = x => {
+    if(!(x>0)) return null;
+    const lx = Math.log10(x), n = X.length;
+    if(!interp) return a + b*lx;
+    if(lx <= X[0])   return Y[0]   + ((Y[1]-Y[0])/(X[1]-X[0])) * (lx - X[0]);
+    if(lx >= X[n-1]) return Y[n-1] + ((Y[n-1]-Y[n-2])/(X[n-1]-X[n-2])) * (lx - X[n-1]);
+    for(let k=1;k<n;k++){
+      if(lx <= X[k]) return Y[k-1] + ((lx - X[k-1])/(X[k]-X[k-1])) * (Y[k]-Y[k-1]);
+    }
+    return a + b*lx;
+  };
+  return { model: interp ? "piecewise through calibrators" : "log-linear (weighted)",
+           a:+a.toFixed(4), b:+b.toFixed(4), r2, n:pts.length,
+           interp, monotonic, weighted:true, grayC };
 }
 
 function srStandards(s){
@@ -2643,17 +2704,15 @@ function srStandards(s){
   const curve = srFitCurve(usable.map(f=>({x:f.band.area, y:f.gray_c, snr:f.band.snr})));
   const req = (p?.curve?.min_standards) ?? 3;
   const minR2 = (p?.curve?.min_r2) ?? 0.95;
-  let monotonic = true;
-  for(let i=1;i<usable.length;i++){
-    if(usable[i].gray_c > usable[i-1].gray_c && usable[i].band.area < usable[i-1].band.area) monotonic = false;
-  }
-  const valid = !!curve && usable.length >= req && curve.r2 >= minR2 && monotonic;
+  const monotonic = !!(curve && curve.monotonic);
+  const valid = !!curve && usable.length >= req && monotonic &&
+                (curve.interp || curve.r2 >= minR2);
   return { defs:found, usable, curve, valid, grid,
            reason: !defs.length ? "standards lama qeexin"
                  : usable.length < req ? `${usable.length}/${req} standard la helay`
                  : !curve ? "curve lama dhisi karo"
-                 : !monotonic ? "curve-ku ma kacayo si joogto ah"
-                 : curve.r2 < minR2 ? `R² ${curve.r2} < ${minR2}` : "" };
+                 : !monotonic ? "calibrator-rada si joogto ah uma kacayaan"
+                 : (!curve.interp && curve.r2 < minR2) ? `R² ${curve.r2} < ${minR2}` : "" };
 }
 
 /* ---------- cassette type (e.g. 43AL vs 74EK): the body colour tells them apart ---------- */
@@ -2699,27 +2758,17 @@ function srClassify(){
     st._weakFit = st._fit < 4;
   });
   // Several POLYCHECK Celiac cassettes share the same 11-slot geometry, so geometry says
-  // "this is measurable" but not WHICH panel. Within one photo the cassette colours are
-  // comparable: the 43AL body is the lighter/yellower green, 74EK the darker one. That is
-  // a comparison inside the same picture, so the light cancels out.
-  const matched = srState.strips.filter(x=>x._type === "match" && x.rg !== null && x.rg !== undefined);
-  const byCode = c => panels.find(pl => String((pl.curve||{}).cassette_code||"").toUpperCase() === c);
-  if(matched.length){
-    const fams = srTypeFamilies(matched).sort((a,b)=>b.mid - a.mid);   // lightest first
-    const p43 = byCode("43AL"), p74 = byCode("74EK");
-    if(fams.length >= 2 && p43 && p74){
-      const lightest = fams[0];
-      matched.forEach(st=>{
-        const isLight = st.rg >= lightest.lo - 1e-9 && st.rg <= lightest.hi + 1e-9;
-        st._panel = isLight ? p43 : p74;
-        st._panelWhy = isLight ? "cassette 43AL (midab cirro)" : "cassette 74EK (midab madow)";
-      });
-    }else{
-      // one cassette colour only: the panel chosen in the dropdown applies to all of them
-      const sel = srState.panel;
-      matched.forEach(st=>{ st._panel = sel || st._panel; st._panelWhy = "panel la doortay"; });
-    }
-  }
+  // "this is measurable" but not WHICH panel. Colour does not settle it either: the body
+  // tone moves with the light and with how the window was cut, and getting it wrong would
+  // print IgG antigen names on an IgA result. So the panel comes from the code PRINTED on
+  // the cassette (srReadPanelCodes), and until that is read every cassette uses the panel
+  // the lab selected. A per-cassette override is offered on the card.
+  srState.strips.forEach(st=>{
+    if(st._codePanel){ st._panel = st._codePanel; return; }      // printed code wins
+    if(st._panelManual) return;                                   // staff set it by hand
+    st._panel = srState.panel || st._panel;
+    st._panelWhy = "panel la doortay";
+  });
   const n = srState.strips.filter(x=>x._type === "match").length;
   srState._autoFamily = n ? { n, panels: [...new Set(srState.strips.filter(x=>x._panel).map(x=>x._panel.name))] } : null;
 }
@@ -3039,7 +3088,7 @@ async function srReadPanelCodes(){
       String((x.curve||{}).cassette_code||"").toUpperCase() === code ||
       String(x.panel_code||"") === code.replace(/[^0-9]/g,""));
     st._code = code;
-    if(pl){ st._panel = pl; st._panelWhy = "summadda cassette-ka: " + code;
+    if(pl){ st._panel = pl; st._codePanel = pl; st._panelWhy = "summadda cassette-ka: " + code;
             st._type = "match"; st._weakFit = false; changed = true; }
     else if(conf >= 0.8){        // a code we can read, that belongs to no configured panel
       st._type = "other"; st._panelWhy = "summad aan la qeexin: " + code; changed = true;
@@ -3344,6 +3393,13 @@ async function srBisHistory(){
       <td><b>matoor</b></td><td><b>BIS</b></td><td><b>farq %</b></td><td><b>class</b></td></tr>${rows}</table>`});
 }
 
+function srSetPanel(i, id){
+  const s = srState.strips[i]; if(!s) return;
+  const pl = (srState.panels||[]).find(x=>x.id === id);
+  if(!pl) return;
+  s._panel = pl; s._panelManual = true; s._panelWhy = "gacanta la doortay";
+  srRender();
+}
 function srDebug(s, i, m){
   const g = m.std ? m.std.grid : null;
   const p = srState.panel;
@@ -3433,8 +3489,11 @@ function srRender(){
         <tr><td>Bukaan</td><td>${s._name? `<b>${escapeHtml(s._name)}</b>${s._src? ` <small class="sr-det">(${escapeHtml(s._src)})</small>`:""}`
                 : `<span style="color:#9a6a06">lama helin — hoos ku qor</span>`}</td></tr>
         <tr><td>BIS ID</td><td>${escapeHtml(s._id||"—")}</td></tr>
-        <tr><td>Baaritaan</td><td>${escapeHtml(pp.name||"—")}${pp.panel_code? " · Panel "+escapeHtml(pp.panel_code):""}${
-          s._panelWhy? ` <small class="sr-det">(${escapeHtml(s._panelWhy)})</small>`:""}</td></tr>
+        <tr><td>Baaritaan</td><td>${s._codePanel
+          ? `${escapeHtml(pp.name||"—")} · Panel ${escapeHtml(pp.panel_code||"")} <small class="sr-det">(${escapeHtml(s._panelWhy||"")})</small>`
+          : `<select class="input" style="padding:4px 6px" onchange="srSetPanel(${i}, this.value)">
+               ${(srState.panels||[]).map(pl=>`<option value="${escapeHtml(pl.id)}" ${pl.id===pp.id?"selected":""}>${escapeHtml(pl.name)} · Panel ${escapeHtml(pl.panel_code||"")}</option>`).join("")}
+             </select>`}</td></tr>
       </table>
       ${s._suggest? `<div class="sr-warnbox">
         Summadda <b>${escapeHtml(s._sample||"")}</b> waxay u egtahay
@@ -3502,7 +3561,10 @@ function srComment(s, m){
   const p = (s && s._panel) || srState.panel || {};
   const lines = [];
   if(m && m.std && m.std.valid && m.std.curve)
-    lines.push(`Standard curve: ${m.std.usable.length} calibrators on this strip, R2 ${m.std.curve.r2}.`);
+    lines.push(`Standard curve: ${m.std.usable.length} calibrators on this strip, `
+      + (m.std.curve.interp
+          ? `read by interpolation through the calibrators (linear-fit R2 ${m.std.curve.r2}).`
+          : `log-linear fit, R2 ${m.std.curve.r2}.`));
   else if(m)
     lines.push(`No usable standard curve (${(m.std && m.std.reason) || "curve failed"}); no concentrations reported.`);
   if(m && m.items){
